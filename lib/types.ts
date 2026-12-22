@@ -1,0 +1,22 @@
+export type Product = {
+  id: string
+  name: string
+  category: "remera" | "perfume"
+  description: string
+  price: number
+  image_url: string
+  active: boolean
+}
+export type Service = Pick<Product, "id" | "name" | "price" | "active"> & { duration: number }
+export type Day = { id: string; date: string; opens: string; closes: string; closed: boolean }
+export type Booking = {
+  id: string
+  service_id: string
+  name: string
+  email: string
+  whatsapp: string
+  date: string
+  time: string
+  status: "confirmed" | "cancelled"
+  duration: number
+}

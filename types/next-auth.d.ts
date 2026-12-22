@@ -1,0 +1,15 @@
+import type { DefaultSession } from "next-auth";
+
+declare module "next-auth" {
+  interface User {
+    supabaseToken?: string;
+    expiresAt?: number;
+  }
+
+  interface Session {
+    user: DefaultSession["user"] & {
+      id: string;
+      role: "ADMIN" | "CUSTOMER" | null;
+    };
+  }
+}

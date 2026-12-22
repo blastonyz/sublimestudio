@@ -1,0 +1,25 @@
+# Arquitectura y contrato HTTP
+
+Next.js App Router expone JSON. La landing usa React DayPicker y el panel usa FullCalendar. Las fechas se transportan como YYYY-MM-DD y las horas locales como HH:mm. PostgreSQL en Supabase es la fuente de disponibilidad.
+
+| Ruta | Operación |
+|---|---|
+| GET /api/products y /api/services | Arrays de registros activos |
+| GET /api/availability?service_id=UUID&date=YYYY-MM-DD | Objeto con slots disponibles |
+| POST /api/bookings | service_id, date, time, name, email, whatsapp. Devuelve 201 con id y emailSent. Si el horario está ocupado devuelve 409. |
+| /api/admin/{bookings,services,products,days} | GET lista, POST alta. Para PATCH con los campos completos y DELETE agregar /{id}. |
+| /api/auth/* | NextAuth Credentials valida con Supabase Auth. La sesión JWT vence como máximo en una hora. |
+
+Los tipos compartidos están en lib/types.ts. La API responde con error en español ante fallos. Cada operación administrativa vuelve a consultar el rol. RLS limita el acceso directo del cliente y la clave service_role vive en el servidor.
+
+La reserva toma la duración del servicio en la base. Los rangos semiabiertos permiten dos turnos consecutivos. Una restricción de exclusión impide la superposición de confirmados. Un bloqueo transaccional por fecha coordina cambios de jornada y reservas. Resend se invoca después de guardar, por lo que una falla de correo deja el turno confirmado.
+
+## Puesta en marcha
+1. Instalar con npm ci y copiar .env.example a .env.local. Completar claves de Supabase, AUTH_SECRET aleatorio, AUTH_URL del entorno, RESEND_API_KEY, EMAIL_FROM verificado y NEXT_PUBLIC_WHATSAPP_NUMBER internacional con código de país.
+2. En un proyecto Supabase nuevo ejecutar una vez supabase/roles.sql, supabase/products.sql y supabase/agenda.sql desde el editor SQL.
+3. Crear el usuario del local en Auth, verificarlo y ejecutar el UPDATE comentado al final de roles.sql con su UUID.
+4. Iniciar con npm run dev. Ingresar en /login y revisar precios y horarios en /admin. Cargar fotos mediante URL HTTPS pública, por ejemplo de Supabase Storage.
+5. Antes de publicar, probar dos reservas simultáneas en conexiones independientes, entrega de correo y revocación de rol con una cuenta de prueba.
+
+## QA
+Ejecutar npm test, npm run lint y npm run build. Después del build, ejecutar npx playwright test --workers=1 con Chrome instalado y los puertos 3281 y 3282 disponibles. Playwright inicia el servidor de producción local con credenciales ficticias y simula Supabase. Las pruebas de PostgreSQL usan PGlite con roles de prueba. La integración real requiere las variables y un proyecto Supabase configurado.

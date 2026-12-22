@@ -1,0 +1,106 @@
+.modal {
+  --gold: #e3bf77;
+  --silver: #bdc0c6;
+  --line: #383838;
+  color-scheme: dark;
+  background: #101010;
+  color: #faf9f6;
+  border: 1px solid var(--line);
+  border-top: 2px solid var(--gold);
+  border-radius: 12px;
+  margin: auto;
+  width: min(720px, 95vw);
+  max-height: 92dvh;
+  padding: clamp(16px, 4vw, 32px);
+  font: 400 16px/1.5 "DM Sans", sans-serif;
+  overscroll-behavior: contain;
+  overflow: auto;
+}
+
+.modal::backdrop { background: rgb(0 0 0 / 78%); backdrop-filter: blur(5px); }
+.modal header { display: flex; align-items: center; justify-content: space-between; }
+.modal header span, .modal h3 {
+  color: var(--gold);
+  font-size: 13px;
+  font-weight: 700;
+  text-transform: uppercase;
+  letter-spacing: .16em;
+}
+.modal h2 {
+  font: 700 clamp(30px, 6vw, 44px)/1.1 "Barlow Condensed", sans-serif;
+  text-transform: uppercase;
+  margin: 4px 0 22px;
+  outline: none;
+}
+.modal p { color: var(--silver); margin: 6px 0 14px; overflow-wrap: anywhere; }
+.modal [role="alert"] { color: #ffb39e; margin: 12px 0; }
+.modal button {
+  display: inline-flex;
+  justify-content: center;
+  align-items: center;
+  min-height: 40px;
+  min-width: 40px;
+  border-radius: 6px;
+  cursor: pointer;
+  color: inherit;
+  background: transparent;
+  border: 0;
+  font: inherit;
+  padding: 0;
+}
+.modal button:enabled:hover { background: #302a20; color: var(--gold); }
+.modal button:disabled { opacity: .34; cursor: default; }
+.modal :is(button, input, select):focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+.modal label { display: grid; gap: 6px; color: var(--silver); font-size: 14px; margin-bottom: 16px; }
+.modal input, .modal select, .times button {
+  width: 100%;
+  min-width: 0;
+  background: #191919;
+  color: #fafafa;
+  font-size: 16px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  padding: 10px 12px;
+}
+.modal select { text-overflow: ellipsis; }
+.schedule {
+  display: grid;
+  grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);
+  gap: 24px;
+  border-top: 1px solid var(--line);
+  padding-top: 16px;
+}
+.schedule :global(.rdp-root) { position: relative; }
+.schedule :global(.rdp-nav) { position: absolute; right: 0; display: flex; }
+.schedule :global(.rdp-chevron) { fill: var(--gold); width: 18px; }
+.schedule :global(.rdp-month_caption) {
+  line-height: 40px;
+  font-weight: 700;
+  margin-bottom: 8px;
+}
+.schedule :global(.rdp-caption_label) { display: block; }
+.schedule :global(.rdp-caption_label)::first-letter { text-transform: uppercase; }
+.schedule table { width: 100%; table-layout: fixed; border-collapse: collapse; }
+.schedule th { font-size: 13px; color: var(--silver); height: 32px; }
+.schedule td { text-align: center; padding: 2px; }
+.schedule td button { width: 100%; min-width: 0; font-variant-numeric: tabular-nums; }
+.schedule :global(.rdp-today) button { box-shadow: inset 0 0 0 1px var(--gold); }
+.schedule section { padding-top: 10px; }
+.schedule section p { font-size: 14px; }
+.times { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.times button { padding: 8px 0; font-variant-numeric: tabular-nums; }
+.summary { display: grid; gap: 6px; color: var(--silver); overflow-wrap: anywhere; margin-bottom: 14px; }
+.summary strong, .summary svg { color: var(--gold); }
+.modal .link { display: flex; gap: 6px; color: var(--gold); margin-bottom: 10px; }
+.modal .primary, .schedule :global(.rdp-selected) button {
+  background: var(--gold);
+  color: #101010;
+  font-weight: 700;
+}
+.modal .primary { width: 100%; min-height: 48px; margin-top: 8px; }
+.modal .primary:enabled:hover { background: #f5d596; color: #101010; }
+
+@media (max-width: 650px) {
+  .schedule { grid-template-columns: minmax(0, 1fr); gap: 6px; }
+  .schedule section { border-top: 1px solid var(--line); }
+}
