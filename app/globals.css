@@ -40,7 +40,9 @@ a { color:inherit; text-decoration:none }
 .products .action,.services button { margin:24px auto 0 }
 .services div { gap:24px; padding:18px 0; border-bottom:1px solid #333 }
 .services span { color:#bbb; margin-left:auto }
-.home footer { margin-top:55px; text-align:center; background:black }
+.home footer { margin-top:55px; display:grid; justify-items:center; padding-bottom:24px; background:black }
+.session-link { display:inline-flex; align-items:center; gap:9px; color:#d2d2d2; font-size:15px; min-height:44px; padding:0 12px }
+.session-link svg,.session-link:hover { color:var(--gold) }
 .home footer img { max-width:100%; height:auto; mask-image:linear-gradient(90deg,transparent,black 20% 80%,transparent) }
 @media(max-width:760px) {
  .home nav { display:none }

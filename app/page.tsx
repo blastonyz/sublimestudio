@@ -2,7 +2,8 @@
 
 import Image from "next/image"
 import { useEffect, useState } from "react"
-import { ArrowUpRight, CalendarDays, MessageCircle, Scissors } from "lucide-react"
+import Link from "next/link"
+import { ArrowUpRight, CalendarDays, CircleUserRound, MessageCircle, Scissors } from "lucide-react"
 import Booking from "@/components/Booking"
 import type { Product, Service } from "@/lib/types"
 
@@ -73,7 +74,12 @@ export default function Home() {
       {services.map(s => <div key={s.id}><strong>{s.name}</strong><span>{s.duration} min</span>{money.format(s.price)}</div>)}
       {reserve}
     </section>}
-    <footer><Image src="/back1.png" width={460} height={259} alt="Sublime Studio"/></footer>
+    <footer>
+      <Image src="/back1.png" width={460} height={259} alt="Sublime Studio"/>
+      <Link className="session-link" href="/login">
+        <CircleUserRound size={19} aria-hidden="true"/>Iniciar sesión
+      </Link>
+    </footer>
   </main>
   {booking && <Booking onClose={() => setBooking(false)}/>}
   </>

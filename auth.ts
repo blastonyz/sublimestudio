@@ -2,9 +2,9 @@ import NextAuth from "next-auth";
 import Credentials from "next-auth/providers/credentials";
 import { createClient } from "@supabase/supabase-js";
 
-const { NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_ANON_KEY } = process.env;
+const { NEXT_PUBLIC_SUPABASE_URL, NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY, NEXT_PUBLIC_SUPABASE_ANON_KEY } = process.env;
 const url = NEXT_PUBLIC_SUPABASE_URL?.trim();
-const key = NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
+const key = NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY?.trim() || NEXT_PUBLIC_SUPABASE_ANON_KEY?.trim();
 
 export function authConfigured() {
   return Boolean(url && /^https?:\/\//.test(url) && URL.canParse(url) &&

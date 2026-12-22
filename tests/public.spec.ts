@@ -3,6 +3,24 @@ import { test, expect } from "@playwright/test"
 const base = "http://127.0.0.1:3281"
 test.use({ channel: "chrome", baseURL: base })
 
+test("activación con invitación de un solo uso", async ({ page }) => {
+  const user = { id:"83428560-2522-41fc-8847-9df882451001", email:"test@example.com" }
+  await page.route("**/auth/v1/**", route => {
+    const path = new URL(route.request().url()).pathname
+    if (path.endsWith("/verify")) {
+      expect(route.request().postDataJSON()).toMatchObject({type:"invite",token_hash:"mock"})
+      return route.fulfill({json:{ user, access_token:"mock", refresh_token:"mock", expires_in:3600, token_type:"bearer" }})
+    }
+    return route.fulfill({json:user})
+  })
+  await page.goto("/login/activar#token_hash=mock")
+  await page.fill('[name="password"]',"Test-local-2026")
+  await page.fill('[name="repeat"]',"Test-local-2026")
+  await page.getByText("Guardar contraseña").click()
+  await expect(page.getByText("Contraseña guardada")).toBeVisible()
+  await expect(page).toHaveURL(/activar$/)
+})
+
 test("acceso privado y validación pública", async ({ request }) => {
   for (const path of ["bookings", "products", "services", "days"]) {
     expect((await request.get("/api/admin/" + path)).status()).toBe(403)
@@ -43,5 +61,9 @@ for (const width of [390, 1440]) {
     await expect(page.locator('[name="name"]')).toHaveValue("Ana Gómez")
     await page.getByText("Confirmar turno").click()
     await expect(page.getByText("Turno confirmado",{exact:true})).toBeVisible()
+    await page.getByRole("button", { name: "Listo" }).click()
+    await page.getByRole("link", { name: "Iniciar sesión" }).click()
+    await expect(page).toHaveURL(/\/login$/)
+    await expect(page.getByLabel("Contraseña")).toBeVisible()
   })
 }
