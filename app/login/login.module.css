@@ -1,0 +1,93 @@
+.main {
+  min-height: 100svh;
+  display: grid;
+  place-items: center;
+  padding: 1.25rem;
+  background: radial-gradient(ellipse at top, #211e18, #080808 65%);
+  color: #cccdd0;
+}
+
+.panel {
+  width: min(100%, 26rem);
+  padding: clamp(1.5rem, 6vw, 3rem);
+  background: #101010;
+  border: 1px solid #35332e;
+  border-top: 2px solid #d7b679;
+  overflow-wrap: anywhere;
+}
+
+.panel span, .bar span {
+  font-size: .75rem;
+  text-transform: uppercase;
+  letter-spacing: .2em;
+  color: #d7b679;
+  font-weight: 700;
+}
+
+.panel h1 {
+  margin: .5rem 0 2rem;
+  font: 700 2.6rem/1 "Barlow Condensed", sans-serif;
+  text-transform: uppercase;
+  color: #fafafa;
+}
+
+.form, .form label {
+  display: grid;
+  gap: 1.25rem;
+  font-size: .94rem;
+}
+
+.form label { gap: .4rem; }
+.form input {
+  width: 100%;
+  padding: .8rem;
+  font-size: 1rem;
+  background: #080808;
+  border: 1px solid #505050;
+  color: white;
+  color-scheme: dark;
+}
+
+.panel :focus-visible, .bar button:focus-visible {
+  outline: 2px solid #eacc90;
+  outline-offset: 3px;
+}
+
+.form button, .bar button {
+  background: #d7b679;
+  color: #090909;
+  padding: .85rem;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.form button:hover { background: #ebcd94; }
+.form button:disabled { opacity: .65; cursor: wait; }
+.form [role="alert"] { color: #ffb9ad; }
+.panel a {
+  display: inline-block;
+  margin-top: 1.5rem;
+  font-size: .875rem;
+  text-decoration: underline;
+  text-underline-offset: .25rem;
+}
+
+.bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 1rem;
+  background: #090909;
+  padding: .65rem 5%;
+  border-bottom: 1px solid #35332e;
+}
+
+.bar button {
+  background: transparent;
+  color: #cccdd0;
+  font-size: .875rem;
+  padding: .65rem 0;
+  white-space: nowrap;
+}
+
+.bar button:hover, .panel a:hover { color: #eacc90; }
