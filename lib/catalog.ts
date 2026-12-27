@@ -2,28 +2,28 @@ import { z } from "zod"
 import { db } from "./db"
 import { adminGuard, failure } from "./http"
 
-const common = {
+export const common = {
   name: z.string().trim().min(1).max(100),
   price: z.number().nonnegative().max(9999999999.99).multipleOf(0.01),
   active: z.boolean(),
 }
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 const schemas = {
-  products: z.object({
-    ...common,
-    category: z.enum(["remera", "perfume"]),
-    description: z.string().trim().max(2000).default(""),
-    image_url: z.union([z.literal(""), z.url({ protocol: /^https$/ }), z.string().regex(/^\/[\w.-][\w./-]*$/)]).default(""),
-  }),
-  services: z.object({ ...common, duration: z.number().int().min(1).max(600) }),
+  services: z.object({ price: common.price }).strict(),
+  barbers: z.object({ name: common.name, active: common.active }).strict(),
   days: z.object({ date: z.iso.date(), opens: clock, closes: clock, closed: z.boolean() })
     .refine(day => day.closed || day.opens < day.closes),
 }
 type Table = keyof typeof schemas
 type Context = { params: Promise<{ id: string }> }
 
-function result({ data, error }: { data: unknown; error: {code: string} | null }, status = 200) {
+function result({ data, error }: { data: unknown; error: {code: string} | null }, status = 200, table?: Table) {
   if (error) {
+    if (table === "barbers") {
+      if (error.code === "23505") return failure("Ya existe un barbero con ese nombre.", 409)
+      if (error.code === "23503") return failure("Hay turnos asociados. Desactivá al barbero.", 409)
+      if (error.code === "23514") return failure("El barbero principal debe permanecer activo.", 409)
+    }
     if (error.code === "23505") return failure("Ya existe una excepción para esa fecha.", 409)
     if (error.code === "23503") return failure("Hay turnos asociados. Desactivá el servicio.", 409)
     if (["PT409", "P0001", "23514", "23P01"].includes(error.code)) return failure("Revisá los horarios y los turnos existentes.", 409)
@@ -33,14 +33,17 @@ function result({ data, error }: { data: unknown; error: {code: string} | null }
   return Response.json(data, { status, headers: { "Cache-Control": "no-store" } })
 }
 
-export function collection(table: Table, isPublic = false) {
+export function collection(table: Table | "products", isPublic = false) {
   return async function GET() {
     if (!isPublic) {
       const denied = await adminGuard()
       if (denied) return denied
     }
     try {
-      const query = db().from(table).select("*").order(table === "days" ? "date" : "name")
+      const query = db().from(table).select("*")
+      if (table === "barbers") query.order("is_primary", { ascending: false })
+      if (table === "services") query.eq("is_haircut", true)
+      query.order(table === "days" ? "date" : "name")
       if (isPublic) query.eq("active", true)
       const response = await query
       if (table === "days" && response.data) {
@@ -64,13 +67,16 @@ export function mutation(table: Table) {
     try {
       const source = db().from(table)
       if (request.method === "DELETE") {
-        return result(await source.delete().eq("id", id!).select("id").maybeSingle())
+        const deletion = source.delete().eq("id", id!)
+        if (table === "barbers") deletion.eq("is_primary", false)
+        return result(await deletion.select("id").maybeSingle(), 200, table)
       }
       const parsed = schemas[table].safeParse(await request.json().catch(() => null))
       if (!parsed.success) return failure("Revisá los datos ingresados.", 400)
       const values: Record<string, unknown> = parsed.data
       const change = create ? source.insert(values) : source.update(values).eq("id", id!)
-      return result(await change.select().maybeSingle(), create ? 201 : 200)
+      if (table === "services") change.eq("is_haircut", true)
+      return result(await change.select().maybeSingle(), create ? 201 : 200, table)
     } catch { return failure("No se pudo guardar el cambio.", 503) }
   }
 }

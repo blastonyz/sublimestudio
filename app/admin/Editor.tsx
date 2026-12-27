@@ -1,11 +1,14 @@
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Trash2, X } from "lucide-react";
-import type { Service } from "@/lib/types";
+import Image from "next/image";
+import type { Barber, Service } from "@/lib/types";
 import type { Draft, Section } from "./page";
 import s from "./admin.module.css";
 
 type Props = {
-  section: Section;
+  section: Exclude<Section, "clients">;
+  barbers: Barber[];
+  selectedBarber: string;
   singular: string;
   draft: Draft;
   services: Service[];
@@ -13,13 +16,10 @@ type Props = {
   saved: (message: string) => void;
 };
 
-function validImage(path: string) {
-  if (/[\\\r\n\t]/.test(path)) return false;
-  if (path.startsWith("/")) return /^\/[\w.-][\w./-]*$/.test(path);
-  return /^https:\/\//i.test(path) && URL.canParse(path);
-}
+const photoTypes = ["image/jpeg", "image/png", "image/webp"];
+type PhotoChange = "keep" | "remove" | { file: File; preview: string };
 
-export default function Editor({ section, singular, draft, services, close, saved }: Props) {
+export default function Editor({ section, singular, draft, services, barbers, selectedBarber, close, saved }: Props) {
   const { row } = draft;
   const product = row && "category" in row ? row : undefined;
   const booking = row && "service_id" in row ? row : undefined;
@@ -29,7 +29,42 @@ export default function Editor({ section, singular, draft, services, close, save
   const [removing, setRemoving] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
-  const [duration, setDuration] = useState(String(booking?.duration ?? services.find(item => item.active)?.duration ?? 30));
+  const photoInput = useRef<HTMLInputElement>(null);
+  const [photo, setPhoto] = useState<PhotoChange>("keep");
+  const [photoError, setPhotoError] = useState("");
+  const preview = photo === "keep" ? product?.image_url : photo === "remove" ? "" : photo.preview;
+
+  useEffect(() => {
+    if (typeof photo === "object") return () => URL.revokeObjectURL(photo.preview);
+  }, [photo]);
+
+  function changePhoto(action: "keep" | "remove" | File) {
+    setPhotoError("");
+    if (typeof action === "string") {
+      photoInput.current!.value = "";
+      setPhoto(action);
+    } else if (!photoTypes.includes(action.type) || !action.size || action.size > 4 * 1024 * 1024) {
+      setPhoto("keep");
+      setPhotoError("Elegí una imagen JPG, PNG o WebP de hasta 4 MiB.");
+    } else {
+      setPhoto({ file: action, preview: URL.createObjectURL(action) });
+    }
+  }
+  const haircut = services.find(item => item.active);
+  const activeBarbers = barbers.filter(item => item.active);
+  const preferred = activeBarbers.find(item => item.id === selectedBarber) ?? activeBarbers[0];
+  const [date, setDate] = useState(day?.date ?? booking?.date ?? "");
+  const [time, setTime] = useState(booking?.time.slice(0,5) ?? "");
+  const [barberId, setBarberId] = useState(booking?.barber_id ?? preferred?.id ?? "");
+  const [status, setStatus] = useState(booking?.status ?? "confirmed");
+  const cancelled = booking && status === "cancelled";
+  const keepOriginal = booking && (cancelled || (booking.status === status &&
+    booking.date === date && booking.time.slice(0,5) === time && booking.barber_id === barberId));
+  const serviceId = keepOriginal ? booking.service_id : haircut?.id;
+  const duration = keepOriginal ? booking.duration : haircut?.duration;
+  const primary = row && "is_primary" in row && row.is_primary;
+  const needsName = section !== "days" && section !== "services";
+  const canDelete = row && section !== "services" && !primary;
 
   useEffect(() => {
     const element = dialog.current!;
@@ -44,34 +79,45 @@ export default function Editor({ section, singular, draft, services, close, save
     const get = (key: string) => String(fields.get(key) ?? "").trim();
     const name = get("name");
     const price = Number(get("price"));
-    const active = fields.has("active");
-    const date = get("date");
-    const image_url = get("image_url");
+    const active = primary || fields.has("active");
     const opens = get("opens") || "10:00";
     const closes = get("closes") || "20:00";
     if (!removing) {
-      if (section !== "days" && !name) return setError("Ingresá un nombre.");
-      if (section === "products" && image_url && !validImage(image_url)) return setError("Usá una URL https:// o una ruta local que empiece con /.");
+      if (needsName && !name) return setError("Ingresá un nombre.");
+      if (section === "bookings" && !serviceId) return setError("El servicio Corte no está disponible.");
+      if (section === "products" && photoError) return;
       if (section === "days" && !closed && opens >= closes) return setError("El cierre debe ser posterior a la apertura.");
     }
 
     const body = {
-      products: { name, category: get("category"), description: get("description"), price, image_url, active },
-      services: { name, price, duration: Number(get("duration")), active },
+      products: { name, category: get("category"), description: get("description"), price, active,
+        ...(photo === "remove" ? { image_url: "" } : {}) },
+      services: { price },
+      barbers: { name, active },
       days: { date, opens, closes, closed },
       bookings: {
-        name, date, time: get("time"), email: get("email"), whatsapp: get("whatsapp"),
-        service_id: get("service_id"), status: get("status"), duration: Number(duration),
+        name, email: get("email"), whatsapp: get("whatsapp"), status, duration,
+        date: cancelled ? booking.date : date,
+        time: cancelled ? booking.time.slice(0,5) : time,
+        barber_id: cancelled ? booking.barber_id : barberId, service_id: serviceId,
       },
     }[section];
 
     setBusy(true);
     setError("");
     try {
+      let payload: FormData | string | undefined;
+      if (!removing && section === "products" && typeof photo === "object") {
+        payload = new FormData();
+        payload.set("product", JSON.stringify(body));
+        payload.set("image", photo.file);
+      } else if (!removing) {
+        payload = JSON.stringify(body);
+      }
       const response = await fetch(`/api/admin/${section}${row ? "/" + row.id : ""}`, {
         method: removing ? "DELETE" : row ? "PATCH" : "POST",
-        headers: { "Content-Type": "application/json" },
-        body: removing ? undefined : JSON.stringify(body),
+        headers: payload instanceof FormData ? undefined : { "Content-Type": "application/json" },
+        body: payload,
       });
       if (!response.ok || response.redirected) {
         const data = await response.json().catch(() => null);
@@ -96,7 +142,7 @@ export default function Editor({ section, singular, draft, services, close, save
       </div>
       <form onSubmit={submit}>
         <fieldset disabled={busy || removing} hidden={removing}>
-          {section !== "days" && <label>Nombre
+          {needsName && <label>Nombre
             <input name="name" maxLength={100} required defaultValue={row && "name" in row ? row.name : ""}/>
           </label>}
           {section === "products" && <>
@@ -106,21 +152,42 @@ export default function Editor({ section, singular, draft, services, close, save
               </select>
             </label>
             <label>Descripción<textarea name="description" maxLength={2000} rows={3} defaultValue={product?.description}/></label>
-            <label>Imagen (HTTPS o ruta local)
-              <input name="image_url" placeholder="/productos/remera.webp" defaultValue={product?.image_url}/>
-            </label>
+            <div className={s.photo}>
+              <label>Foto del producto
+                <input ref={photoInput} name="image" type="file" accept={photoTypes.join(",")}
+                  aria-invalid={!!photoError} aria-describedby={photoError ? "photo-error" : "photo-help"}
+                  onChange={event => {
+                    const file = event.currentTarget.files?.[0];
+                    changePhoto(file ?? "keep");
+                  }}/>
+              </label>
+              {photoError ? <small id="photo-error" role="alert">{photoError}</small> :
+                <small id="photo-help">JPG, PNG o WebP de hasta 4 MiB. Se sube al guardar.</small>}
+              <div className={s.photoActions}>
+                {preview && <Image key={preview} unoptimized src={preview} width={68} height={68}
+                  alt="Vista previa de la foto del producto" onError={() => {
+                    if (typeof photo === "object") setPhotoError("No se pudo abrir la imagen. Elegí otra foto.");
+                  }}/>}
+                {preview && <button type="button" onClick={() => changePhoto("remove")}>Quitar foto</button>}
+                {(photoError || (product?.image_url && photo !== "keep")) &&
+                  <button type="button" onClick={() => changePhoto("keep")}>
+                    {product?.image_url ? "Mantener foto original" : "Descartar selección"}
+                  </button>}
+                <small aria-live="polite">{photo === "remove" && product?.image_url ? "La foto se quitará al guardar." : ""}</small>
+              </div>
+            </div>
           </>}
-          {section === "services" && <label>Duración (minutos)
-            <input type="number" name="duration" min={1} max={600} required defaultValue={row && "duration" in row ? row.duration : 30}/>
-          </label>}
+          {section === "services" && <strong>Corte · 45 min</strong>}
           {(section === "services" || section === "products") && <>
             <label>Precio (ARS)
               <input type="number" min={0} max={9999999999.99} step="0.01" name="price" required defaultValue={row && "price" in row ? row.price : ""}/>
             </label>
-            <label className={s.check}><input type="checkbox" name="active" defaultChecked={row && "active" in row ? row.active : true}/>Activo</label>
           </>}
+          {(section === "products" || section === "barbers") &&
+            <label className={s.check}><input type="checkbox" name="active" disabled={primary}
+              defaultChecked={primary || (row && "active" in row ? row.active : true)}/>Activo</label>}
           {(section === "days" || section === "bookings") && <label>Fecha
-            <input type="date" name="date" required defaultValue={day?.date ?? booking?.date}/>
+            <input type="date" name="date" required disabled={cancelled} value={cancelled ? booking.date : date} onChange={e => setDate(e.target.value)}/>
           </label>}
           {section === "days" && <>
             <label className={s.check}><input type="checkbox" checked={closed} onChange={e => setClosed(e.target.checked)}/>Cerrado todo el día</label>
@@ -130,21 +197,19 @@ export default function Editor({ section, singular, draft, services, close, save
             </div>
           </>}
           {section === "bookings" && <>
-            <label>Servicio
-              <select name="service_id" required defaultValue={booking?.service_id}
-                onChange={e => setDuration(String(e.target.value === booking?.service_id ? booking.duration : services.find(item => item.id === e.target.value)?.duration ?? 30))}>
-                {booking && !services.some(item => item.id === booking.service_id) && <option value={booking.service_id}>Servicio eliminado</option>}
-                {services.filter(item => item.active || item.id === booking?.service_id).map(item =>
+            <strong>{serviceId === haircut?.id ? "Corte" : "Servicio anterior"} · {duration} min</strong>
+            <label>Barbero
+              <select name="barber_id" required disabled={cancelled} value={cancelled ? booking.barber_id : barberId}
+                onChange={e => setBarberId(e.target.value)}>
+                {barbers.filter(item => item.active || item.id === booking?.barber_id).map(item =>
                   <option key={item.id} value={item.id}>{item.name}{!item.active && " (inactivo)"}</option>)}
               </select>
             </label>
-            <div className={s.pair}>
-              <label>Hora (Argentina)<input type="time" name="time" required defaultValue={booking?.time.slice(0,5)}/></label>
-              <label>Duración (min)<input type="number" readOnly value={duration}/></label>
-            </div>
+            <label>Hora (Argentina)<input type="time" name="time" required disabled={cancelled}
+              value={cancelled ? booking.time.slice(0,5) : time} onChange={e => setTime(e.target.value)}/></label>
             <label>Correo electrónico<input type="email" name="email" required defaultValue={booking?.email}/></label>
             <label>WhatsApp<input type="tel" name="whatsapp" required defaultValue={booking?.whatsapp}/></label>
-            <label>Estado<select name="status" defaultValue={booking?.status}>
+            <label>Estado<select name="status" value={status} onChange={e => setStatus(e.target.value === "confirmed" ? "confirmed" : "cancelled")}>
               <option value="confirmed">Confirmado</option><option value="cancelled">Cancelado</option>
             </select></label>
           </>}
@@ -152,14 +217,14 @@ export default function Editor({ section, singular, draft, services, close, save
         {removing && row && <p>¿Eliminar «{"name" in row ? row.name : row.date}»{"time" in row && ` del ${row.date} a las ${row.time.slice(0,5)}`}? Esta acción es permanente.</p>}
         {error && <p role="alert">{error}</p>}
         <div className={s.actions}>
-          {row && !removing && <button type="button" className={s.danger} disabled={busy}
+          {canDelete && !removing && <button type="button" className={s.danger} disabled={busy}
             onClick={() => { setError(""); setRemoving(true); }}><Trash2 size={16}/>Eliminar</button>}
           <button type="button" disabled={busy} onClick={() => {
             if (!removing) return close();
             setError("");
             setRemoving(false);
           }}>{removing ? "Volver" : "Cancelar"}</button>
-          <button type="submit" className={removing ? s.danger : s.gold} disabled={busy}>
+          <button type="submit" className={removing ? s.danger : s.gold} disabled={busy || (!removing && !!photoError)}>
             {busy ? "Procesando…" : removing ? "Sí, eliminar" : "Guardar"}
           </button>
         </div>

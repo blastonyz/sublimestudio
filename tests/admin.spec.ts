@@ -1,6 +1,7 @@
 import { test, expect } from "@playwright/test"
 import { createServer } from "node:http"
 import { once } from "node:events"
+import sharp from "sharp"
 
 test.use({ channel:"chrome", baseURL:"http://127.0.0.1:3281" })
 
@@ -9,6 +10,8 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
   const id = "83428560-2522-41fc-8847-9df882451001"
   let role = "ADMIN"
   let products: object[] = []
+  const barbers = [{ id, name:"Oziel", active:true, is_primary:true }]
+  const haircut = { id, name:"Corte", price:18000, active:true, duration:45, is_haircut:true }
   const server = createServer(async (req, res) => {
     res.setHeader("Content-Type", "application/json")
     const path = req.url?.split("?")[0]
@@ -18,12 +21,38 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
         refresh_token:"test-refresh", token_type:"bearer", expires_in:3600 })
     } else if (path === "/rest/v1/user_roles" && req.headers.authorization === "Bearer test-token") {
       send({ role })
+    } else if (path === "/rest/v1/barbers") {
+      if (req.method === "GET") send(barbers)
+      else {
+        let body = ""
+        for await (const chunk of req) body += chunk
+        const added = { ...JSON.parse(body), id:"83428560-2522-41fc-8847-9df882451002", is_primary:false }
+        barbers.push(added)
+        send([added])
+      }
+    } else if (path === "/rest/v1/clients") {
+      const offset = new URL(req.url!, "http://localhost").searchParams.get("offset")
+      send(offset === "0" ? [{id,name:"Ana Gómez",email:"ana@example.com",whatsapp:"1122334455"}] : [])
+    } else if (path === "/rest/v1/bookings") {
+      const offset = new URL(req.url!, "http://localhost").searchParams.get("offset")
+      send(offset === "0" ? barbers.map((barber,index) => ({
+        id:barber.id, barber_id:barber.id, client_id:id, service_id:id, status:"confirmed",
+        name:"Cliente " + index, email:"client@example.com", whatsapp:"1122334455",
+        date:"2099-01-06", time:"10:00", duration:45,
+      })) : [])
+    } else if (path === "/rest/v1/services") {
+      if (req.method === "PATCH") {
+        let body = ""
+        for await (const chunk of req) body += chunk
+        Object.assign(haircut, JSON.parse(body))
+      }
+      send([haircut])
     } else if (path === "/rest/v1/products") {
       if (req.method === "GET") send(products)
       else {
         let body = ""
         for await (const chunk of req) body += chunk
-        const row = { id, ...JSON.parse(body || "{}") }
+        const row = { id, image_url:"", ...products[0], ...JSON.parse(body || "{}") }
         products = req.method === "DELETE" ? [] : [row]
         send(req.headers.accept?.includes("object") ? row : [row])
       }
@@ -37,20 +66,69 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
     await page.fill('[name="password"]',"test-password")
     await page.getByText("Ingresar",{exact:true}).click()
     await expect(page.locator(".fc")).toBeVisible({timeout:25000})
+    await page.getByRole("button",{name:"Barberos",exact:true}).click()
+    await page.getByRole("button",{name:"Nuevo barbero"}).click()
+    await page.fill('dialog [name="name"]',"Leo")
+    await page.locator('dialog button[type="submit"]').click()
+    await expect(page.getByText("Leo",{exact:true})).toBeVisible()
+    await page.getByRole("button",{name:"Turnos",exact:true}).click()
+    await page.getByRole("button",{name:"Lista",exact:true}).click()
+    await expect(page.getByText("Cliente 0")).toBeVisible()
+    await expect(page.getByText("Cliente 1")).toBeVisible()
+    await page.getByLabel("Filtrar por barbero").selectOption({label:"Leo"})
+    await expect(page.getByText("Cliente 0")).toHaveCount(0)
+    await expect(page.getByText("Cliente 1")).toBeVisible()
+    await page.getByRole("button",{name:"Servicios",exact:true}).click()
+    await page.getByText("Corte",{exact:true}).click()
+    await page.fill('dialog [name="price"]',"19500")
+    await page.locator('dialog button[type="submit"]').click()
+    await expect(page.getByText(/19.500/)).toBeVisible()
+    expect(haircut.price).toBe(19500)
+    await page.getByRole("button",{name:"Clientes",exact:true}).click()
+    await page.getByRole("searchbox").fill("gomez")
+    await expect(page.getByText("ana@example.com")).toBeVisible()
+    await page.getByRole("searchbox").fill("otro")
+    await expect(page.getByText("Sin resultados.")).toBeVisible()
     await page.getByText("Productos",{exact:true}).click()
     await page.getByText("Nuevo producto").click()
     await page.fill('[name="name"]',"Remera")
     await page.fill('[name="price"]',"12000")
+    const photo = page.locator('dialog input[type=file]')
+    await photo.setInputFiles({name:"invalid.txt",mimeType:"text/plain",buffer:Buffer.from("test")})
+    await expect(page.locator('dialog button[type="submit"]')).toBeDisabled()
+    const sample = await sharp({ create: { width: 20, height: 20, channels: 3, background:"#cca555" } }).png().toBuffer()
+    await photo.setInputFiles({name:"test.png",mimeType:"image/png",buffer:sample})
+    await expect(page.getByAltText("Vista previa de la foto del producto")).toBeVisible()
+    const live = process.env.TEST_CLOUDINARY === "1"
+    if (!live) await page.getByRole("button",{name:"Quitar foto"}).click()
     await page.locator('dialog button[type="submit"]').click()
-    await expect(page.getByText("Cambios guardados.")).toBeVisible()
+    await expect(page.getByText("Cambios guardados.")).toBeVisible({timeout:30000})
     const api = page.request
     const url = "/api/admin/products/" + id
-    const response = await api.patch(url, { data:{ ...products[0], name:"Nueva" } })
+    const original = (await (await api.get("/api/products")).json())[0]
+    if (live) {
+      expect(original.image_url).toMatch(/^\/api\/products\/images\/[a-f0-9-]+$/)
+      const image = await api.get(original.image_url)
+      expect(image.headers()["content-type"]).toBe("image/webp")
+      expect((await sharp(await image.body()).metadata()).width).toBe(20)
+    }
+    const data = { name:"Nueva",category:"remera",description:"",price:12000,active:true }
+    const invalid = await api.patch(url,{ multipart:{product:JSON.stringify(data),
+      image:{name:"fake.png",mimeType:"image/png",buffer:Buffer.from("invalid")} } })
+    expect(invalid.status()).toBe(400)
+    const response = await api.patch(url, { data })
     expect(response.ok()).toBeTruthy()
-    expect(products[0]).toMatchObject({ name:"Nueva" })
+    expect(products[0]).toMatchObject({ name:"Nueva", image_url:original.image_url })
+    if (live) {
+      const replacement = await api.patch(url,{ multipart:{product:JSON.stringify(data),
+        image:{name:"replacement.png",mimeType:"image/png",buffer:sample} } })
+      expect(replacement.ok()).toBeTruthy()
+      expect((await replacement.json()).image_url).not.toBe(original.image_url)
+    }
     expect((await api.delete(url)).ok()).toBeTruthy()
     expect(products).toHaveLength(0)
     role = "CUSTOMER"
+    expect((await api.get("/api/admin/clients")).status()).toBe(403)
     expect((await api.get("/api/admin/products")).status()).toBe(403)
   } finally {
     server.close()

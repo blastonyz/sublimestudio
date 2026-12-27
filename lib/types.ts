@@ -8,10 +8,14 @@ export type Product = {
   active: boolean
 }
 export type Service = Pick<Product, "id" | "name" | "price" | "active"> & { duration: number }
+export type Barber = { id: string; name: string; active: boolean; is_primary: boolean }
+export type Client = { id: string; name: string; email: string; whatsapp: string }
 export type Day = { id: string; date: string; opens: string; closes: string; closed: boolean }
 export type Booking = {
   id: string
   service_id: string
+  barber_id: string
+  client_id: string
   name: string
   email: string
   whatsapp: string

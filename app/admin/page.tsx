@@ -1,26 +1,29 @@
 "use client";
 
 import { useEffect, useState } from "react";
-import { CalendarDays, Clock3, Plus, RefreshCw, Scissors, ShoppingBag, Pencil } from "lucide-react";
-import type { Booking, Day, Product, Service } from "@/lib/types";
+import { CalendarDays, Clock3, Plus, RefreshCw, Scissors, ShoppingBag, Pencil, Users, Contact } from "lucide-react";
+import type { Barber, Booking, Client, Day, Product, Service } from "@/lib/types";
 import Agenda from "./Agenda";
 import Editor from "./Editor";
 import s from "./admin.module.css";
 
 const sections = {
   bookings: ["Turnos", "turno", CalendarDays],
+  barbers: ["Barberos", "barbero", Users],
+  clients: ["Clientes", "cliente", Contact],
   products: ["Productos", "producto", ShoppingBag],
   services: ["Servicios", "servicio", Scissors],
   days: ["Horarios", "horario", Clock3],
 } as const;
 export type Section = keyof typeof sections;
-export type Row = Booking | Product | Service | Day;
+export type Row = Booking | Product | Service | Day | Barber;
+type Item = Row | Client;
 export type Draft = { row?: Row };
 
 const pesos = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" });
 const dateLabel = (date: string) => date.split("-").reverse().join("/");
 
-async function list(section: Section, signal: AbortSignal): Promise<Row[]> {
+async function list(section: Section, signal: AbortSignal): Promise<Item[]> {
   const response = await fetch(`/api/admin/${section}`, { signal, cache: "no-store" });
   const data = await response.json().catch(() => null);
   if (!response.ok || !Array.isArray(data)) {
@@ -50,7 +53,10 @@ function Workspace({ section }: { section: Section }) {
   const [title, singular] = sections[section];
   const [version, refresh] = useState(0);
   const [loading, setLoading] = useState(true);
-  const [rows, setRows] = useState<Row[]>([]);
+  const [rows, setRows] = useState<Item[]>([]);
+  const [barbers, setBarbers] = useState<Barber[]>([]);
+  const [filter, setFilter] = useState("");
+  const [search, setSearch] = useState("");
   const [services, setServices] = useState<Service[]>([]);
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
@@ -70,8 +76,11 @@ function Workspace({ section }: { section: Section }) {
     Promise.all([
       list(section, signal),
       section === "bookings" ? list("services", signal) : [],
-    ]).then(([items, options]) => {
+      section === "bookings" ? list("barbers", signal) : [],
+    ]).then(([items, options, team]) => {
       if (signal.aborted) return;
+      setBarbers(team as Barber[]);
+      setFilter(id => team.some(item => item.id === id) ? id : "");
       setRows(items);
       setServices(options as Service[]);
     }).catch(reason => {
@@ -84,9 +93,15 @@ function Workspace({ section }: { section: Section }) {
 
   const isAgenda = section === "bookings";
   const ready = !loading && !error;
-  const canCreate = ready && (!isAgenda || services.some(item => item.active));
-  const ordered = [...rows].sort((a, b) => {
-    const key = (r: Row) => "date" in r ? r.date + ("time" in r ? r.time : "") : r.name;
+  const canCreate = ready && (!isAgenda || (services.some(item => item.active) && barbers.some(item => item.active)));
+  const visible = rows.filter(item => {
+    if ("barber_id" in item) return !filter || item.barber_id === filter;
+    if ("email" in item) return matchesClient(item, search);
+    return true;
+  });
+  const ordered = [...visible].sort((a, b) => {
+    if ("is_primary" in a && "is_primary" in b) return Number(b.is_primary) - Number(a.is_primary);
+    const key = (r: Item) => "date" in r ? r.date + ("time" in r ? r.time : "") : r.name;
     return key(a).localeCompare(key(b), "es");
   });
 
@@ -95,34 +110,49 @@ function Workspace({ section }: { section: Section }) {
       <div className={s.head}>
         <h1>{title}</h1>
         <button aria-label="Actualizar" disabled={loading} onClick={() => reload()}><RefreshCw size={17}/></button>
-        <button className={s.gold} disabled={!canCreate} onClick={() => edit({})}>
+        {section !== "clients" && section !== "services" && <button className={s.gold} disabled={!canCreate} onClick={() => edit({})}>
           <Plus size={18}/>Nuevo {singular}
-        </button>
+        </button>}
       </div>
       {notice && <p role="status">{notice}</p>}
       {loading && <p role="status">Actualizando…</p>}
       {error && <div role="alert">{error} <button onClick={() => reload()}>Reintentar</button></div>}
-      {section === "days" && <p>De martes a sábado, de 10 a 20 h, cada 30 minutos. Agregá una fecha para cambiar el horario o cerrar ese día.</p>}
+      {section === "days" && <p>De martes a sábado, de 10 a 20 h. Los turnos empiezan cada 45 minutos desde la apertura. Los cambios y cierres se aplican a todos los barberos.</p>}
+      {section === "clients" && <div className={s.switcher}>
+        <input type="search" aria-label="Buscar clientes" placeholder="Nombre, correo o WhatsApp"
+          value={search} onChange={e => setSearch(e.target.value)}/>
+      </div>}
       {isAgenda && <>
         <div className={s.switcher}>
           <button aria-pressed={calendar} onClick={() => showCalendar(true)}>Calendario</button>
           <button aria-pressed={!calendar} onClick={() => showCalendar(false)}>Lista</button>
+          <select aria-label="Filtrar por barbero" value={filter} onChange={e => setFilter(e.target.value)}>
+            <option value="">Todos los barberos</option>
+            {barbers.map(item => <option key={item.id} value={item.id}>{item.name}{!item.active && " (inactivo)"}</option>)}
+          </select>
           <small>Hora de Argentina</small>
         </div>
-        {ready && !canCreate && <p>Activá un servicio para poder crear turnos.</p>}
+        {ready && !canCreate && <p>Para crear turnos se necesitan el servicio Corte y un barbero activo.</p>}
       </>}
       <div hidden={!ready && !rows.length} inert={!ready}>
         {isAgenda && calendar ? (
-          (ready || rows.length > 0) && <Agenda bookings={rows as Booking[]} services={services} edit={edit} />
+          (ready || rows.length > 0) && <Agenda bookings={visible as Booking[]} barbers={barbers} services={services} edit={edit} />
         ) : (
           <div className={s.list}>
-            {!rows.length && <p>{section === "days" ? "Sin excepciones." : "Todavía no hay registros."}</p>}
-            {ordered.map(row => (
+            {!ordered.length && <p>{rows.length ? "Sin resultados." : section === "days" ? "Sin excepciones." : "Todavía no hay registros."}</p>}
+            {ordered.map(row => "email" in row && !("service_id" in row) ? (
+              <article key={row.id}>
+                <strong>{row.name}</strong>
+                <small>{row.email}</small>
+                <small>{row.whatsapp}</small>
+              </article>
+            ) : (
               <button key={row.id} onClick={() => edit({ row })}>
                 <span>
                   <strong>{"name" in row ? row.name : dateLabel(row.date)}</strong>
                   <small>{"service_id" in row
-                    ? `${dateLabel(row.date)} · ${row.time.slice(0,5)} · ${services.find(item => item.id === row.service_id)?.name ?? "Servicio eliminado"} · ${row.duration} min`
+                    ? `${dateLabel(row.date)} · ${row.time.slice(0,5)} · ${barbers.find(item => item.id === row.barber_id)?.name ?? "Sin barbero"} · ${services.find(item => item.id === row.service_id)?.name ?? "Servicio anterior"} · ${row.duration} min`
+                    : "is_primary" in row ? row.is_primary ? "Principal" : "Barbero"
                     : "price" in row
                       ? `${"category" in row ? row.category : row.duration + " min"} · ${pesos.format(row.price)}`
                       : row.closed ? "Sin atención" : `${row.opens.slice(0,5)} a ${row.closes.slice(0,5)} h`}</small>
@@ -135,9 +165,18 @@ function Workspace({ section }: { section: Section }) {
           </div>
         )}
       </div>
-      {draft && <Editor section={section} singular={singular} draft={draft} services={services}
+      {draft && section !== "clients" && <Editor section={section} singular={singular} draft={draft} services={services}
+        barbers={barbers} selectedBarber={filter}
         close={() => edit(null)} saved={message => { edit(null); reload(message); }} />}
     </section>
   );
+}
+
+function matchesClient(client: Client, search: string) {
+  const normalize = (value: string) => value.toLowerCase().normalize("NFD").replace(/\p{M}/gu, "");
+  const query = normalize(search.trim());
+  const digits = query.replace(/\D/g, "");
+  return normalize(`${client.name} ${client.email} ${client.whatsapp}`).includes(query)
+    || (!!digits && /^[+()\d\s.-]+$/.test(query) && client.whatsapp.replace(/\D/g, "").includes(digits));
 }
 

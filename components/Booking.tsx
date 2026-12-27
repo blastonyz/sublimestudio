@@ -5,7 +5,7 @@ import { format, parseISO } from "date-fns";
 import { DayPicker } from "react-day-picker";
 import { es } from "react-day-picker/locale";
 import { ArrowLeft, CircleCheck, X } from "lucide-react";
-import type { Service } from "@/lib/types";
+import type { Barber, Service } from "@/lib/types";
 import s from "./Booking.module.css";
 
 const pesos = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" });
@@ -67,6 +67,11 @@ function activeServices(data: unknown): Service[] {
   return data.filter((service) => service.active);
 }
 
+function activeBarbers(data: unknown): Barber[] {
+  if (!Array.isArray(data)) throw new Error("No pudimos cargar los barberos.");
+  return data.filter((barber) => barber.active);
+}
+
 function availableTimes(data: unknown): string[] {
   if (!data || typeof data !== "object" || !("slots" in data) || !Array.isArray(data.slots)) {
     throw new Error("No pudimos consultar los horarios.");
@@ -95,8 +100,10 @@ export default function Booking({ onClose }: { onClose: () => void }) {
   const dialog = useRef<HTMLDialogElement>(null);
   const title = useId();
   const { items, feedback } = useList("/api/services", activeServices);
-  const [serviceId, setServiceId] = useState("");
-  const service = items?.find((item) => item.id === serviceId) ?? items?.[0];
+  const service = items?.[0];
+  const barbers = useList("/api/barbers", activeBarbers);
+  const [barberId, setBarberId] = useState("");
+  const barber = barbers.items?.find((item) => item.id === barberId);
   const [today] = useState(todayInArgentina);
   const [day, setDay] = useState(today);
   const [time, setTime] = useState("");
@@ -105,7 +112,7 @@ export default function Booking({ onClose }: { onClose: () => void }) {
   const [saving, setSaving] = useState(false);
   const [result, setResult] = useState<{ id: string; emailSent: boolean }>();
   const date = format(day, "yyyy-MM-dd");
-  const url = "/api/availability?date=" + date + "&service_id=" + service?.id;
+  const url = "/api/availability?date=" + date + "&service_id=" + service?.id + "&barber_id=" + barberId;
 
   useEffect(() => {
     const modal = dialog.current!;
@@ -125,7 +132,7 @@ export default function Booking({ onClose }: { onClose: () => void }) {
 
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!service || saving) return;
+    if (!service || !barber || saving) return;
     setSaving(true);
     setError("");
     try {
@@ -133,7 +140,7 @@ export default function Booking({ onClose }: { onClose: () => void }) {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          service_id: service.id, date, time,
+          service_id: service.id, barber_id: barber.id, date, time,
           name: contact.name.trim(), email: contact.email.trim(), whatsapp: contact.whatsapp.trim(),
         }),
       });
@@ -161,23 +168,27 @@ export default function Booking({ onClose }: { onClose: () => void }) {
         {result ? "Turno confirmado" : time ? "Tus datos" : "Reservá tu turno"}
       </h2>
       {feedback}
-      {items?.length === 0 && <p role="status">Por ahora no hay servicios disponibles.</p>}
+      {items?.length === 0 && <p role="status">Por ahora el corte no está disponible.</p>}
       {service && (!time ? (
         <>
-          <label>Servicio
-            <select value={service.id} onChange={(event) => {
-              setServiceId(event.target.value);
-              setError("");
-            }}>
-              {items?.map((item) => (
-                <option key={item.id} value={item.id}>
-                  {item.name} · {item.duration} min · {pesos.format(item.price)}
-                </option>
+          <div className={s.summary}>
+            <strong>{service.name} · {service.duration} min · {pesos.format(service.price)}</strong>
+          </div>
+          {barbers.feedback}
+          {barbers.items?.length === 0 && <p role="status">No hay barberos disponibles.</p>}
+          {!!barbers.items?.length && (
+            <fieldset className={s.team}>
+              <legend>Elegí tu barbero</legend>
+              {barbers.items.map(item => (
+                <button type="button" key={item.id} aria-pressed={barberId === item.id}
+                  onClick={() => { setBarberId(item.id); setError(""); }}>
+                  {item.name}
+                </button>
               ))}
-            </select>
-          </label>
+            </fieldset>
+          )}
           {error && <p role="alert">{error}</p>}
-          <div className={s.schedule}>
+          {barber && <div className={s.schedule}>
             <DayPicker mode="single" required locale={es} selected={day} today={today}
               defaultMonth={day} startMonth={today} disabled={{ before: today }}
               onSelect={(value) => { setDay(value); setError(""); }} />
@@ -185,13 +196,14 @@ export default function Booking({ onClose }: { onClose: () => void }) {
               setError("");
               setTime(value);
             }} />
-          </div>
+          </div>}
         </>
       ) : (
         <>
           <div className={s.summary}>
             {result && <CircleCheck aria-hidden size={30} />}
             <strong>{service.name} · {service.duration} min · {pesos.format(service.price)}</strong>
+            <span>Barbero: {barber?.name}</span>
             {format(day, "EEEE d 'de' MMMM 'de' yyyy", { locale: es })} · {time} h (Argentina)
           </div>
           {result ? (

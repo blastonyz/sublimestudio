@@ -120,9 +120,7 @@ create or replace trigger check_day after insert or update or delete on public.d
 for each row execute function public.agenda_day_guard();
 
 insert into public.services(id,name,duration,price) values
-  ('83428560-2522-41fc-8847-9df882451001','Corte',30,15000),
-  ('83428560-2522-41fc-8847-9df882451002','Barba',30,9000),
-  ('83428560-2522-41fc-8847-9df882451003','Corte y barba',60,21000)
+  ('83428560-2522-41fc-8847-9df882451001','Corte',45,18000)
 on conflict (id) do nothing;
 
 commit;
