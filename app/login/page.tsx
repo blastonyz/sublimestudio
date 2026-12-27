@@ -30,7 +30,10 @@ export default async function LoginPage() {
             <button>Cerrar sesión</button>
           </form>
         ) : <LoginForm />}
-        <Link href="/">Volver al inicio</Link>
+        <nav className={styles.links}>
+          {configured && !user && <Link href="/login/recuperar">Olvidé mi contraseña</Link>}
+          <Link href="/">Volver al inicio</Link>
+        </nav>
       </section>
     </main>
   );

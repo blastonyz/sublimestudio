@@ -21,5 +21,10 @@ La reserva toma la duración del servicio en la base. Los rangos semiabiertos pe
 4. Iniciar con npm run dev. Ingresar en /login y revisar precios y horarios en /admin. Cargar fotos mediante URL HTTPS pública, por ejemplo de Supabase Storage.
 5. Antes de publicar, probar dos reservas simultáneas en conexiones independientes, entrega de correo y revocación de rol con una cuenta de prueba.
 
+## Recuperación de contraseña
+En Supabase → Authentication → URL Configuration → Redirect URLs, permitir https://www.sublimestudiosalta.com.ar/login/restablecer y http://localhost:3001/login/restablecer. Agregar la URL local correspondiente si cambia el puerto. Mantener la plantilla de recuperación con {{ .ConfirmationURL }} y configurar SMTP en Supabase Auth para enviar a los administradores.
+
+Desde /login/recuperar se solicita el correo. Abrir el último enlace en el mismo navegador y dispositivo para completar la verificación PKCE. Después de guardar la nueva contraseña, ingresar por /login.
+
 ## QA
 Ejecutar npm test, npm run lint y npm run build. Después del build, ejecutar npx playwright test --workers=1 con Chrome instalado y los puertos 3281 y 3282 disponibles. Playwright inicia el servidor de producción local con credenciales ficticias y simula Supabase. Las pruebas de PostgreSQL usan PGlite con roles de prueba. La integración real requiere las variables y un proyecto Supabase configurado.
