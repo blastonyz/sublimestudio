@@ -218,6 +218,7 @@ describe("migración multibarbero", () => {
         email_confirmed_at=now();
     `);
     await db.exec(await readFile(new URL("barber-access.sql", directory), "utf8"));
+    await db.exec(await readFile(new URL("barber-directory.sql", directory), "utf8"));
   });
 
   beforeEach(async () => {
@@ -225,6 +226,29 @@ describe("migración multibarbero", () => {
       set local role service_role;
       insert into barbers(id,name,active) values (${second},'Segundo',true);
     `);
+  });
+
+  test("directorio de Auth, vinculación por UUID y sincronización al revocar", async () => {
+    const directory = `select barber_directory('${admin}')->'accounts' as accounts`;
+    const link = `select link_barber_account('${admin}',${second},'${customer}')`;
+    await rejected(directory.replace(admin, customer), "PT403");
+    await rejected(link.replace(admin, customer), "PT403");
+    await rejected(link.replace(customer, admin), "PT409");
+    await db.exec(`reset role; delete from user_roles where user_id='${customer}';
+      update auth.users set email_confirmed_at=null where id='${customer}'`);
+    await rejected(link, "PT404");
+    await db.exec(`update auth.users set email_confirmed_at=now() where id='${customer}'; set local role service_role`);
+    const initial = await rows(directory);
+    await db.query(link);
+    await rejected(link.replace(second, primary), "PT409");
+    assert.deepEqual(await rows(`select role,barber_id=${second} as linked from user_roles where user_id='${customer}'`),
+      [{role:"BARBER",linked:true}]);
+    assert.equal(JSON.stringify(await rows(directory)).includes(customer), false);
+    await db.query(`select revoke_barber_access('${admin}',${second},'${customer}')`);
+    assert.deepEqual(await rows(directory), initial);
+    await db.exec("reset role; set local role authenticated");
+    await rejected(directory, "42501");
+    await rejected(link, "42501");
   });
 
   test("BARBER ve solo su agenda, incluso con reservas simultáneas, y pierde acceso al revocar", async () => {

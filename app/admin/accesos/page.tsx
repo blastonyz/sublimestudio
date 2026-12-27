@@ -14,7 +14,8 @@ type Barber = {
   user_id: string | null;
 };
 
-type Change = { email: string; barber_id: string } | { user_id: string; barber_id: string };
+type Account = { user_id: string; email: string; verified: boolean; role: "CUSTOMER" | "ADMIN" };
+type Change = { user_id: string; barber_id: string };
 const endpoint = "/api/admin/access";
 
 export default function AccessPage() {
@@ -24,7 +25,8 @@ export default function AccessPage() {
   const [saving, setSaving] = useState("");
   const [error, setError] = useState("");
   const [notice, setNotice] = useState("");
-  const [email, setEmail] = useState("");
+  const [accounts, setAccounts] = useState<Account[]>([]);
+  const [userId, setUserId] = useState("");
   const [barberId, setBarberId] = useState("");
 
   useEffect(() => {
@@ -35,15 +37,19 @@ export default function AccessPage() {
         const response = await fetch(endpoint, { cache: "no-store", signal });
         const data = await response.json().catch(() => null);
         if (signal.aborted) return;
-        if (!response.ok || !Array.isArray(data)) {
+        if (!response.ok || !Array.isArray(data?.barbers) || !Array.isArray(data?.accounts)) {
+          setAccounts([]);
           setError(data?.error || "No se pudieron cargar los accesos.");
           setRows([]);
           return;
         }
-        setRows(data);
+        setRows(data.barbers);
+        setAccounts(data.accounts);
+        setUserId("");
         setBarberId("");
       } catch {
         if (!signal.aborted) {
+          setAccounts([]);
           setRows([]);
           setError("No se pudieron cargar los accesos. Revisá la conexión.");
         }
@@ -58,6 +64,7 @@ export default function AccessPage() {
   const free = rows.filter(row => row.active && row.user_id === null);
   const assigned = rows.filter(row => row.user_id !== null);
   const busy = loading || !!saving;
+  const eligible = accounts.some(account => account.verified && account.role === "CUSTOMER");
 
   function refresh(message = "") {
     setNotice(message);
@@ -66,9 +73,8 @@ export default function AccessPage() {
     setVersion(value => value + 1);
   }
 
-  async function change(payload: Change) {
+  async function change(payload: Change, grant: boolean) {
     if (busy) return;
-    const grant = "email" in payload;
     setSaving(grant ? "grant" : payload.barber_id);
     setError("");
     setNotice("");
@@ -83,7 +89,6 @@ export default function AccessPage() {
         setError(data?.error || "No se pudo confirmar el cambio. Actualizá la lista.");
         return;
       }
-      if (grant) setEmail("");
       refresh(grant ? "Acceso autorizado." : "Acceso revocado.");
     } catch {
       setError("Se perdió la conexión. Actualizá la lista para verificar el cambio.");
@@ -99,16 +104,23 @@ export default function AccessPage() {
         <button disabled={busy} onClick={() => refresh()}><RefreshCw size={16} />Actualizar</button>
       </div>
       <header className={panel.head}><h1>Accesos de barberos</h1></header>
-      <p>Ingresá el correo verificado de una cuenta de cliente existente para darle acceso como barbero.</p>
+      <p>Elegí una cuenta registrada en Supabase y el barbero correspondiente. Las reservas de invitados no crean cuentas.</p>
       <form id="autorizar" className={styles.form} onSubmit={event => {
         event.preventDefault();
-        if (email.trim() && free.some(row => row.id === barberId)) {
-          change({ email: email.trim(), barber_id: barberId });
+        if (userId && free.some(row => row.id === barberId)) {
+          change({ user_id: userId, barber_id: barberId }, true);
         }
       }}>
-        <label>Correo de la cuenta
-          <input name="email" type="email" required autoComplete="off" placeholder="nombre@ejemplo.com"
-            value={email} onChange={event => setEmail(event.target.value)} disabled={busy || !free.length} />
+        <label>Cuenta registrada
+          <select name="user_id" required value={userId} disabled={busy || !accounts.length}
+            onChange={event => setUserId(event.target.value)}>
+            <option value="">Seleccioná una cuenta</option>
+            {accounts.map(account => (
+              <option key={account.user_id} value={account.user_id} disabled={!account.verified || account.role === "ADMIN"}>
+                {account.email}{account.role === "ADMIN" ? " · ADMIN" : !account.verified ? " · Pendiente de verificación" : ""}
+              </option>
+            ))}
+          </select>
         </label>
         <label>Barbero
           <select name="barber_id" required value={barberId} disabled={busy || !free.length}
@@ -117,7 +129,7 @@ export default function AccessPage() {
             {free.map(row => <option key={row.id} value={row.id}>{row.name}</option>)}
           </select>
         </label>
-        <button className={panel.gold} type="submit" disabled={busy || !barberId || !email.trim()}>
+        <button className={panel.gold} type="submit" disabled={busy || !barberId || !userId}>
           <UserPlus size={17} />{saving === "grant" ? "Autorizando…" : "Autorizar acceso"}
         </button>
       </form>
@@ -125,6 +137,7 @@ export default function AccessPage() {
       {notice && <p role="status">{notice}</p>}
       {loading ? <p role="status">Cargando accesos…</p> : (rows.length > 0 || !error) && (
         <section id="asignaciones" aria-labelledby="titulo-asignaciones">
+          {!eligible && <p>No hay cuentas disponibles. Creá o verificá una cuenta en Supabase Auth y pulsá Actualizar. Las cuentas ADMIN conservan sus permisos.</p>}
           {!free.length && <p>No hay barberos activos libres.</p>}
           <h2 id="titulo-asignaciones" className={styles.title}>Asignaciones</h2>
           {!assigned.length && <p>Todavía no hay accesos asignados.</p>}
@@ -135,7 +148,7 @@ export default function AccessPage() {
                 <span>{row.email || "Correo no disponible"}</span>
                 <button className={panel.danger} disabled={busy} onClick={() => {
                   if (row.user_id && window.confirm(`¿Revocar el acceso de ${row.email || "esta cuenta"} a la agenda de ${row.name}?`)) {
-                    change({ user_id: row.user_id, barber_id: row.id });
+                    change({ user_id: row.user_id, barber_id: row.id }, false);
                   }
                 }}>
                   {saving === row.id ? "Revocando…" : "Revocar acceso"}
