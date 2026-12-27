@@ -76,6 +76,7 @@
 
 .bar {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: 1rem;
@@ -84,7 +85,16 @@
   border-bottom: 1px solid #35332e;
 }
 
-.bar button {
+.barActions {
+  display: flex;
+  align-items: center;
+  gap: 1rem;
+  margin-left: auto;
+}
+
+.bar a, .bar button {
+  border: 0;
+  font-weight: 700;
   background: transparent;
   color: #cccdd0;
   font-size: .875rem;
@@ -92,4 +102,4 @@
   white-space: nowrap;
 }
 
-.bar button:hover, .panel a:hover { color: #eacc90; }
+.bar a:hover, .bar button:hover, .panel a:hover { color: #eacc90; }

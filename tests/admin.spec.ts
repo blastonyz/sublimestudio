@@ -9,6 +9,8 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
   test.setTimeout(90000)
   const id = "83428560-2522-41fc-8847-9df882451001"
   let role = "ADMIN"
+  const staff = "42f4766e-1f87-4588-99ad-4e61973ef909"
+  let assigned = false
   let products: object[] = []
   const barbers = [{ id, name:"Oziel", active:true, is_primary:true }]
   const haircut = { id, name:"Corte", price:18000, active:true, duration:45, is_haircut:true }
@@ -17,8 +19,35 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
     const path = req.url?.split("?")[0]
     const send = (data: unknown) => res.end(JSON.stringify(data))
     if (path === "/auth/v1/token") {
-      send({ user: { id, email:"test@example.com" }, access_token:"test-token",
+      let body = ""
+      for await (const chunk of req) body += chunk
+      const {email} = JSON.parse(body)
+      const employee = email === "staff@example.com"
+      send({ user: { id:employee ? staff : id, email }, access_token:employee ? "staff-token" : "test-token",
         refresh_token:"test-refresh", token_type:"bearer", expires_in:3600 })
+    } else if (path === "/rest/v1/user_roles" && req.headers.authorization === "Bearer staff-token") {
+      send({role:assigned ? "BARBER" : "CUSTOMER"})
+    } else if (path?.startsWith("/rest/v1/rpc/")) {
+      let body = ""
+      for await (const chunk of req) body += chunk
+      const args = JSON.parse(body)
+      if (path.endsWith("/barber_schedule")) {
+        expect(args).toEqual({p_actor:staff})
+        const offset = new URL(req.url!, "http://localhost").searchParams.get("offset")
+        const date = new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Argentina/Buenos_Aires"}).format(new Date())
+        send(offset === "0" ? [{id,name:"Cliente propio",date,time:"10:00",duration:45,status:"confirmed"}] : [])
+      } else {
+        expect(args.p_actor).toBe(id)
+        if (path.endsWith("/barber_access_list")) {
+          send([{...barbers[0],user_id:assigned ? staff : null,email:assigned ? "staff@example.com" : null}])
+        } else {
+          expect(args.p_barber).toBe(id)
+          assigned = path.endsWith("/grant_barber_access")
+          if (assigned) expect(args.p_email).toBe("staff@example.com")
+          else expect(args.p_user).toBe(staff)
+          send(null)
+        }
+      }
     } else if (path === "/rest/v1/user_roles" && req.headers.authorization === "Bearer test-token") {
       send({ role })
     } else if (path === "/rest/v1/barbers") {
@@ -127,6 +156,37 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
     }
     expect((await api.delete(url)).ok()).toBeTruthy()
     expect(products).toHaveLength(0)
+    await page.getByRole("link",{name:"Accesos"}).click()
+    await page.getByLabel("Correo de la cuenta").fill("staff@example.com")
+    await page.locator("#autorizar select").selectOption(id)
+    await page.getByText("Autorizar acceso").click()
+    await expect(page.getByText("staff@example.com")).toBeVisible()
+    const barber = await page.context().browser()!.newPage({baseURL:"http://127.0.0.1:3281"})
+    await barber.goto("/login")
+    await barber.fill('[name="email"]',"staff@example.com")
+    await barber.fill('[name="password"]',"test-password")
+    await barber.getByText("Ingresar",{exact:true}).click()
+    await expect(barber).toHaveURL(/\/barbero$/)
+    await expect(barber.locator(".fc")).toBeVisible()
+    await expect(barber.getByTestId("barber-booking")).toContainText("Cliente propio")
+    await expect(barber.getByText("Productos")).toHaveCount(0)
+    const own = await barber.request.get("/api/barber/bookings?barber_id=" + staff)
+    expect(await own.json()).toMatchObject([{name:"Cliente propio"}])
+    for (const section of ["access","bookings","days","products","services","clients","barbers"]) {
+      expect((await barber.request.get("/api/admin/"+section)).status()).toBe(403)
+    }
+    expect((await barber.request.post("/api/admin/access",{data:{email:"staff@example.com",barber_id:id}})).status()).toBe(403)
+    expect((await barber.request.delete("/api/admin/bookings/"+id)).status()).toBe(403)
+    expect((await barber.request.post("/api/barber/bookings",{data:{}})).status()).toBe(405)
+    await barber.goto("/admin/accesos")
+    await expect(barber).toHaveURL(/\/barbero$/)
+    page.once("dialog", dialog => dialog.accept())
+    await page.getByText("Revocar acceso").click()
+    await expect(page.getByText("Acceso revocado.")).toBeVisible()
+    expect((await barber.request.get("/api/barber/bookings")).status()).toBe(403)
+    await barber.getByRole("button",{name:"Actualizar"}).click()
+    await expect(barber.getByTestId("barber-calendar")).toHaveCount(0)
+    await barber.close()
     role = "CUSTOMER"
     expect((await api.get("/api/admin/clients")).status()).toBe(403)
     expect((await api.get("/api/admin/products")).status()).toBe(403)

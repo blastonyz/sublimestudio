@@ -29,7 +29,7 @@ async function readRole(id: string, accessToken: string) {
       .eq("user_id", id)
       .single();
     const role = data?.role;
-    if (!error && (role === "ADMIN" || role === "CUSTOMER")) return role;
+    if (!error && (role === "ADMIN" || role === "BARBER" || role === "CUSTOMER")) return role;
   } catch {
     // Ante fallas de conexión, nunca reutilizar un permiso anterior.
   }
