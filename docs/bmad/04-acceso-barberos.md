@@ -12,15 +12,15 @@ La tienda pública sigue disponible para visitantes. El rol BARBER carece de acc
 
 ## Alta y revocación
 
-1. Aplicar supabase/barber-access.sql una vez después de roles.sql y multibarber.sql. Publicar la aplicación con el nuevo rol.
+1. Aplicar supabase/barber-access.sql una vez después de roles.sql y multibarber.sql. Luego aplicar supabase/barber-directory.sql antes de publicar el selector de cuentas.
 2. Dar de alta al profesional en Barberos. Crear y verificar su cuenta individual de Supabase Auth. La cuenta comienza como CUSTOMER. Una ficha de cliente que reservó como invitado es independiente de Auth.
-3. En Accesos, ingresar su correo y elegir el profesional. La asignación es uno a uno. Las cuentas ADMIN quedan protegidas contra cambios desde esta pantalla.
+3. En /admin/accesos, elegir la cuenta registrada y el profesional. Actualizar vuelve a consultar Supabase Auth. Las cuentas pendientes de verificación y ADMIN se muestran deshabilitadas. La asignación es uno a uno.
 4. El profesional ingresa por /login. El servidor lo dirige a /barbero.
 5. Revocar el acceso devuelve la cuenta a CUSTOMER. Desactivar al profesional bloquea la lectura durante la inactividad y conserva la asignación. Para eliminar al profesional hay que revocar primero el acceso y respetar las restricciones del historial.
 
 ## Contratos
 
-GET /api/admin/access lista barberos y asignaciones. POST recibe email y barber_id. DELETE exige user_id y barber_id para proteger una asignación posterior. El servidor valida el rol ADMIN y las funciones SQL vuelven a comprobar el actor. Los cambios se resuelven en una transacción de PostgreSQL.
+GET /api/admin/access devuelve barbers con las vinculaciones y accounts con las cuentas de Auth sin vínculo. POST y DELETE exigen user_id y barber_id. Al vincular por UUID se comprueba la verificación del correo y se crea el rol si falta. Al revocar, la cuenta vuelve al selector. El servidor valida el rol ADMIN y las funciones SQL vuelven a comprobar el actor. Los cambios se resuelven en una transacción de PostgreSQL.
 
 GET /api/barber/bookings usa el ID autenticado por NextAuth y obtiene el barbero activo desde user_roles. Los parámetros enviados por el navegador no cambian el alcance. PostgreSQL filtra por barber_id antes de entregar los turnos. Los resultados privados se sirven sin caché y el panel vuelve a consultar al recuperar el foco.
 

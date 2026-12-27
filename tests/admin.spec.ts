@@ -38,13 +38,15 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
         send(offset === "0" ? [{id,name:"Cliente propio",date,time:"10:00",duration:45,status:"confirmed"}] : [])
       } else {
         expect(args.p_actor).toBe(id)
-        if (path.endsWith("/barber_access_list")) {
-          send([{...barbers[0],user_id:assigned ? staff : null,email:assigned ? "staff@example.com" : null}])
+        if (path.endsWith("/barber_directory")) {
+          send({
+            barbers:[{...barbers[0],user_id:assigned ? staff : null,email:assigned ? "staff@example.com" : null}],
+            accounts:assigned ? [] : [{user_id:staff,email:"staff@example.com",role:"CUSTOMER",verified:true}],
+          })
         } else {
           expect(args.p_barber).toBe(id)
-          assigned = path.endsWith("/grant_barber_access")
-          if (assigned) expect(args.p_email).toBe("staff@example.com")
-          else expect(args.p_user).toBe(staff)
+          assigned = path.endsWith("/link_barber_account")
+          expect(args.p_user).toBe(staff)
           send(null)
         }
       }
@@ -157,8 +159,8 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
     expect((await api.delete(url)).ok()).toBeTruthy()
     expect(products).toHaveLength(0)
     await page.getByRole("link",{name:"Accesos"}).click()
-    await page.getByLabel("Correo de la cuenta").fill("staff@example.com")
-    await page.locator("#autorizar select").selectOption(id)
+    await page.getByLabel("Cuenta registrada").selectOption(staff)
+    await page.locator('[name="barber_id"]').selectOption(id)
     await page.getByText("Autorizar acceso").click()
     await expect(page.getByText("staff@example.com")).toBeVisible()
     const barber = await page.context().browser()!.newPage({baseURL:"http://127.0.0.1:3281"})
@@ -183,6 +185,7 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
     page.once("dialog", dialog => dialog.accept())
     await page.getByText("Revocar acceso").click()
     await expect(page.getByText("Acceso revocado.")).toBeVisible()
+    await expect(page.getByLabel("Cuenta registrada")).toContainText("staff@example.com")
     expect((await barber.request.get("/api/barber/bookings")).status()).toBe(403)
     await barber.getByRole("button",{name:"Actualizar"}).click()
     await expect(barber.getByTestId("barber-calendar")).toHaveCount(0)
