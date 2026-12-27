@@ -3,6 +3,48 @@ import { test, expect } from "@playwright/test"
 const base = "http://127.0.0.1:3281"
 test.use({ channel: "chrome", baseURL: base })
 
+test("recuperación por correo, cambio de contraseña y rechazo del enlace usado", async ({ page }) => {
+  const user = { id:"83428560-2522-41fc-8847-9df882451001", email:"test@example.com" }
+  let updates = 0
+  let redirect = ""
+  await page.route("**/auth/v1/**", route => {
+    const request = route.request()
+    const url = new URL(request.url())
+    if (url.pathname.endsWith("/recover")) {
+      expect(request.postDataJSON().email).toBe(user.email)
+      expect(request.postDataJSON().code_challenge).toBeTruthy()
+      redirect = url.searchParams.get("redirect_to") ?? ""
+      return route.fulfill({json:{}})
+    }
+    if (url.pathname.endsWith("/token")) {
+      expect(request.postDataJSON().code_verifier).toBeTruthy()
+      return route.fulfill({json:{user,access_token:"mock",refresh_token:"mock",expires_in:3600,token_type:"bearer"}})
+    }
+    if (request.method() === "PUT") {
+      expect(request.postDataJSON().password).toBe("Test-local-2026")
+      updates++
+    }
+    return route.fulfill({json:user})
+  })
+  await page.goto("/login")
+  await page.getByText("Olvidé mi contraseña").click()
+  await expect(page).toHaveURL(/\/login\/recuperar$/)
+  await page.waitForLoadState("networkidle")
+  await page.getByLabel("Correo electrónico").fill(user.email)
+  await page.getByText("Enviar enlace").click()
+  await expect(page.getByRole("status")).toContainText("mismo navegador")
+  expect(redirect).toBe(base + "/login/restablecer")
+  for (const used of [false,true]) {
+    await page.goto(redirect + "?code=mock")
+    await page.fill('[name="password"]',"Test-local-2026")
+    await page.fill('[name="repeat"]',"Test-local-2026")
+    await page.getByText("Guardar contraseña").click()
+    await expect(page.getByText(used ? /El enlace venció/ : /Contraseña guardada/)).toBeVisible()
+    await expect(page).toHaveURL(/restablecer$/)
+  }
+  expect(updates).toBe(1)
+})
+
 test("activación con invitación de un solo uso", async ({ page }) => {
   const user = { id:"83428560-2522-41fc-8847-9df882451001", email:"test@example.com" }
   await page.route("**/auth/v1/**", route => {

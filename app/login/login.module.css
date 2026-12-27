@@ -71,6 +71,8 @@
   text-decoration: underline;
   text-underline-offset: .25rem;
 }
+.links { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 1rem; }
+.panel a:hover { color: #eacc90; }
 
 .bar {
   display: flex;
