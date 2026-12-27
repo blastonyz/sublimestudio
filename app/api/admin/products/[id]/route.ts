@@ -1,4 +1,7 @@
-import { mutation } from "@/lib/catalog"
+import { writeProduct } from "@/lib/products"
 
-export const PATCH = mutation("products")
-export const DELETE = mutation("products")
+export async function PATCH(request: Request, context: { params: Promise<{ id: string }> }) {
+  return writeProduct(request, (await context.params).id)
+}
+
+export const DELETE = PATCH

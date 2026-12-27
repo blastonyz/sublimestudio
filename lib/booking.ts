@@ -2,9 +2,11 @@ import { z } from "zod"
 import type { Booking, Day } from "./types"
 
 export const uuid = z.uuid()
+export const adminBookingFilters = z.object({ barber_id: uuid.optional() })
 export const availability = z.object({
   date: z.iso.date().refine(value => !value.startsWith("0000-")),
   service_id: uuid,
+  barber_id: uuid,
 })
 export const booking = availability.extend({
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
@@ -33,19 +35,19 @@ function minutes(time: string) {
 
 export function slotsFor(
   date: string,
-  duration: number,
   day: Pick<Day, "opens" | "closes" | "closed"> | null,
-  bookings: Pick<Booking, "time" | "duration">[], // solo confirmados de esa fecha
+  bookings: Pick<Booking, "time" | "duration">[], // solo confirmados de esa fecha y barbero
   now = new Date(),
 ) {
   const [today, time] = argentina.format(now).split(" ")
   const weekday = new Date(date).getUTCDay()
   if (date < today || (day?.closed ?? weekday < 2)) return []
 
+  const duration = 45
   const end = minutes(day?.closes ?? "20:00")
   const busy = bookings.map(b => ({ start: minutes(b.time), duration: b.duration }))
   const slots: string[] = []
-  for (let t = minutes(day?.opens ?? "10:00"); t + duration <= end; t += 30) {
+  for (let t = minutes(day?.opens ?? "10:00"); t + duration <= end; t += duration) {
     if (date === today && t <= minutes(time)) continue
     if (busy.some(b => t < b.start + b.duration && b.start < t + duration)) continue
     slots.push(String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"))

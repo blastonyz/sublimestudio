@@ -64,9 +64,10 @@ test("activación con invitación de un solo uso", async ({ page }) => {
 })
 
 test("acceso privado y validación pública", async ({ request }) => {
-  for (const path of ["bookings", "products", "services", "days"]) {
+  for (const path of ["bookings", "products", "services", "days", "barbers", "clients"]) {
     expect((await request.get("/api/admin/" + path)).status()).toBe(403)
-    expect((await request.post("/api/admin/" + path, {data:{}})).status()).toBe(403)
+    const status = ["clients", "services"].includes(path) ? 405 : 403
+    expect((await request.post("/api/admin/" + path, {data:{}})).status()).toBe(status)
   }
   expect((await request.post("/api/bookings", { data: {} })).status()).toBe(400)
   expect((await request.get("/api/availability")).status()).toBe(400)
@@ -77,32 +78,66 @@ test("acceso privado y validación pública", async ({ request }) => {
 for (const width of [390, 1440]) {
   test("reserva con conflicto y reintento en " + width, async ({ page }) => {
     await page.setViewportSize({ width, height: 900 })
-    const service = { name: "Corte", price: 15000, active: true, duration: 30, id: "83428560-2522-41fc-8847-9df882451001" }
+    const service = { name: "Corte", price: 15000, active: true, duration: 45, id: "83428560-2522-41fc-8847-9df882451001" }
+    const primary = { id: "83428560-2522-41fc-8847-9df882451002", name: "Oziel", active: true, is_primary: true }
+    const other = { ...primary, id: "83428560-2522-41fc-8847-9df882451003", name: "Leo", is_primary: false }
+    const barbers = width === 390 ? [primary] : [primary, other]
+    const chosen = barbers[barbers.length - 1]
+    await page.route("**/api/barbers", route => route.fulfill({ json: barbers }))
     await page.route("**/api/services", route => route.fulfill({ json: [service] }))
     await page.route("**/api/products", route => route.fulfill({ json: [{...service,category:"remera",name:"Remera negra"}] }))
-    await page.route("**/api/availability?*", route => route.fulfill({ json: { slots: ["14:30","15:00"] } }))
     let attempts = 0
+    const queries: string[] = []
+    await page.route("**/api/availability?*", route => {
+      const params = new URL(route.request().url()).searchParams
+      expect(params.get("service_id")).toBe(service.id)
+      const id = params.get("barber_id") ?? ""
+      queries.push(id)
+      const slots = id !== chosen.id ? ["13:45"] : attempts ? ["15:15"] : ["14:30", "15:15"]
+      return route.fulfill({ json: { slots } })
+    })
     await page.route("**/api/bookings", route => {
-      expect(route.request().postDataJSON().service_id).toBe(service.id)
+      const body = route.request().postDataJSON()
+      expect(body).toMatchObject({ service_id: service.id, barber_id: chosen.id, time: attempts ? "15:15" : "14:30" })
+      expect(body).not.toHaveProperty("client_id")
       return ++attempts === 1 ? route.fulfill({ status:409, json:{error:"Ocupado"} }) :
         route.fulfill({status:201,json:{id:service.id,emailSent:false}})
     })
     await page.goto("/")
-    await expect(page.getByText("Servicios").last()).toBeVisible()
+    await expect(page.getByRole("heading", { name: "Corte" })).toBeVisible()
+    await expect(page.locator("#servicios")).toContainText("45 min")
+    await expect(page.locator("#servicios")).toContainText("15.000")
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
     await page.screenshot({ path: "test-results/home-" + width + ".png" })
     await page.getByText("Remeras").click()
     await expect(page.getByText("Remera negra")).toBeVisible()
     await page.locator(".hero button").first().click()
+    const dialog = page.getByRole("dialog")
+    const picker = dialog.getByRole("group", { name: "Elegí tu barbero" })
+    await expect(picker.getByRole("button", {name:primary.name})).toBeVisible()
+    await expect(dialog).toContainText("Corte · 45 min")
+    await expect(dialog).toContainText("15.000")
+    await expect(dialog.getByRole("grid")).toHaveCount(0)
+    expect(queries).toEqual([])
+    await picker.getByRole("button", {name:primary.name}).click()
+    await expect(dialog.getByRole("grid")).toBeVisible()
+    if (barbers.length > 1) {
+      await expect(dialog.getByText("13:45")).toBeVisible()
+      await picker.getByRole("button", {name:other.name}).click()
+    }
     await page.getByText("14:30",{exact:true}).click()
+    expect(queries).toEqual(barbers.map(barber => barber.id))
+    await expect(dialog).toContainText("Barbero: " + chosen.name)
     await page.fill('[name="name"]',"Ana Gómez")
     await page.fill('[name="email"]',"ana@example.com")
     await page.fill('[name="whatsapp"]',"+5491112345678")
     await page.getByText("Confirmar turno").click()
-    await page.getByText("15:00",{exact:true}).click()
+    await page.getByText("15:15",{exact:true}).click()
+    expect(queries.at(-1)).toBe(chosen.id)
     await expect(page.locator('[name="name"]')).toHaveValue("Ana Gómez")
     await page.getByText("Confirmar turno").click()
     await expect(page.getByText("Turno confirmado",{exact:true})).toBeVisible()
+    await expect(dialog).toContainText("Barbero: " + chosen.name)
     await page.getByRole("button", { name: "Listo" }).click()
     await page.getByRole("link", { name: "Iniciar sesión" }).click()
     await expect(page).toHaveURL(/\/login$/)

@@ -35,13 +35,13 @@ export default function Home() {
   const [booking, setBooking] = useState(false)
   const [selected, select] = useState<Product["category"]>()
   const products = useList<Product>("/api/products")
-  const services = useList<Service>("/api/services")
+  const haircut = useList<Service>("/api/services")?.find(service => service.active)
   const visible = products?.filter(p => p.category === selected)
   const reserve = <button className="action primary" onClick={() => setBooking(true)}><CalendarDays size={19}/>Reservar turno</button>
   return <><main className="home" id="inicio">
     <header><div className="wrap">
       <a href="#inicio"><Image src="/sublime.png" alt="Sublime Studio" unoptimized width={136} height={56}/></a>
-      <nav><a href="#inicio">Inicio</a><a href="#tienda">Tienda</a>{!!services?.length && <a href="#servicios">Servicios</a>}</nav>
+      <nav><a href="#inicio">Inicio</a><a href="#tienda">Tienda</a>{haircut && <a href="#servicios">{haircut.name}</a>}</nav>
       {reserve}
     </div></header>
     <section className="hero">
@@ -69,9 +69,9 @@ export default function Home() {
         </article>)}</div> : <p>{products === undefined ? "Cargando…" : products === null ? "Catálogo temporalmente fuera de servicio." : "Próximamente."}</p>)}
       </div>
     </section>
-    {!!services?.length && <section className="wrap services" id="servicios">
-      <h2>Servicios</h2>
-      {services.map(s => <div key={s.id}><strong>{s.name}</strong><span>{s.duration} min</span>{money.format(s.price)}</div>)}
+    {haircut && <section className="wrap services" id="servicios">
+      <h2>{haircut.name}</h2>
+      <div><strong>Con el barbero que elijas</strong><span>{haircut.duration} min</span>{money.format(haircut.price)}</div>
       {reserve}
     </section>}
     <footer>

@@ -1,9 +1,11 @@
 import assert from "node:assert/strict";
-import { readdir, readFile } from "node:fs/promises";
-import { after, afterEach, before, beforeEach, test } from "node:test";
+import { readFile } from "node:fs/promises";
+import { after, afterEach, before, beforeEach, describe, test } from "node:test";
 import { PGlite } from "@electric-sql/pglite";
+import { btree_gist } from "@electric-sql/pglite/contrib/btree_gist";
 
-const db = new PGlite();
+const db = new PGlite({ extensions: { btree_gist } });
+const directory = new URL("../supabase/", import.meta.url);
 const admin = "11111111-1111-4111-8111-111111111111";
 const customer = "22222222-2222-4222-8222-222222222222";
 const tables = ["products", "services", "days", "bookings"];
@@ -25,9 +27,7 @@ before(async () => {
     insert into auth.users values ('${admin}');
   `);
 
-  const directory = new URL("../supabase/", import.meta.url);
-  const files = (await readdir(directory)).filter(f => f.endsWith(".sql")).sort();
-  for (const file of files) {
+  for (const file of ["roles.sql", "products.sql", "agenda.sql"]) {
     await db.exec(await readFile(new URL(file, directory), "utf8"));
   }
   await db.exec(`
@@ -181,4 +181,173 @@ test("el cierre extraordinario respeta reservas confirmadas y bloquea nuevas", a
   await rejected("update bookings set status='confirmed'", "PT409");
   await db.exec("delete from days");
   await db.query(booking("10:00"));
+});
+
+// Ejecutar al final: la migración cambia las reglas de la agenda original.
+describe("migración multibarbero", () => {
+  const corte = "83428560-2522-41fc-8847-9df882451001";
+  const combo = "83428560-2522-41fc-8847-9df882451003";
+  const other = "55555555-5555-4555-8555-555555555555";
+  const primary = "(select id from barbers where is_primary)";
+  const second = `'${other}'`;
+  const date = "2099-01-07";
+
+  async function rows(sql: string) {
+    return (await db.query(sql)).rows;
+  }
+
+  function reserve(time: string, barber = primary, email = "nuevo@example.com", day = date, id = corte) {
+    return `insert into bookings(service_id,barber_id,date,time,name,email,whatsapp)
+      values ('${id}',${barber},'${day}','${time}','Nuevo','${email}','1122334455')
+      returning duration`;
+  }
+
+  before(async () => {
+    await db.exec(`
+      update services set duration=30, price=17321.50 where id='${corte}';
+      insert into services(id,name,duration,price) values ('${combo}','Servicio anterior',60,23456);
+      ${booking("10:30", tuesday, combo)};
+      ${booking("12:00", tuesday, corte)};
+      update bookings set status='cancelled', email='  QA@Example.COM ' where time='12:00';
+    `);
+    await db.exec(await readFile(new URL("multibarber.sql", directory), "utf8"));
+  });
+
+  beforeEach(async () => {
+    await db.exec(`
+      set local role service_role;
+      insert into barbers(id,name,active) values (${second},'Segundo',true);
+    `);
+  });
+
+  test("Oziel conserva turnos, duración y servicio originales, incluso cancelados", async () => {
+    assert.deepEqual(await rows("select name,active from barbers where is_primary"),
+      [{ name: "Oziel", active: true }]);
+    assert.deepEqual(await rows(`select service_id,time,duration,status from bookings
+      where barber_id=${primary} and date='${tuesday}' order by time`), [
+      { service_id: combo, time: "10:30", duration: 60, status: "confirmed" },
+      { service_id: corte, time: "12:00", duration: 30, status: "cancelled" },
+    ]);
+    assert.deepEqual(await rows(`select count(*)::int as linked, count(distinct c.id)::int as clients
+      from bookings b join clients c on c.id=b.client_id where lower(trim(c.email))='qa@example.com'`),
+    [{ linked: 2, clients: 1 }]);
+  });
+
+  test("solo Corte queda activo, conserva el precio editable y respeta referencias", async () => {
+    assert.deepEqual(await rows(`select id,name,duration,price::float8,is_haircut from services
+      where active or is_haircut`),
+    [{ id: corte, name: "Corte", duration: 45, price: 17321.5, is_haircut: true }]);
+    assert.deepEqual(await rows(`select price::float8 from services where id='${combo}'`),
+      [{ price: 23456 }]);
+    await db.exec(`update services set price=18000 where id='${corte}'`);
+    await rejected(`update services set price=-1 where id='${corte}'`, "23514");
+    assert.deepEqual(await rows("select price::float8,duration from services where active"),
+      [{ price: 18000, duration: 45 }]);
+    await rejected(reserve("10:00", primary, "a@example.com", date, combo), "PT404");
+    await rejected("update services set duration=45", "42501");
+    await rejected("delete from services", "42501");
+    await rejected("insert into services(name,duration,price) values ('Extra',30,100)", "42501");
+  });
+
+  test("el cierre protege turnos fuera de la nueva grilla sin impedir excepciones compatibles", async () => {
+    await db.exec(`insert into days(date,opens,closes) values ('${tuesday}','10:00','11:30')`);
+    await rejected(`update days set closes='11:29' where date='${tuesday}'`, "PT409");
+    await db.exec(`update bookings set status='cancelled' where date='${tuesday}'`);
+    await db.exec(`update days set closed=true where date='${tuesday}'`);
+  });
+
+  test("exige barbero y genera el vínculo al cliente sin aceptar cambios directos", async () => {
+    await rejected(booking("10:00", date, corte), "PT404");
+    await rejected("update barbers set active=false where is_primary", "23514");
+    await db.query(reserve("10:00"));
+    await db.exec(`update bookings set client_id=(select id from clients where email='qa@example.com')
+      where date='${date}'`);
+    const contact = `select c.email from bookings b join clients c on b.client_id=c.id
+      where b.date='${date}'`;
+    assert.deepEqual(await rows(contact), [{ email: "nuevo@example.com" }]);
+    await db.exec(`update bookings set email=' QA@example.com ' where date='${date}'`);
+    assert.deepEqual(await rows(contact), [{ email: "qa@example.com" }]);
+    await rejected("delete from clients", "42501");
+  });
+
+  test("la exclusión por barbero cubre solapamientos parciales con turnos anteriores", async () => {
+    await rejected(reserve("10:00", primary, "a@example.com", tuesday), "23P01");
+    await db.query(reserve("10:00", second, "a@example.com", tuesday));
+    await db.query(reserve("11:30", primary, "b@example.com", tuesday));
+    await db.query(reserve("10:00"));
+    await db.query(reserve("10:00", second));
+    await rejected(`update bookings set barber_id=${primary} where barber_id=${second}
+      and date='${date}'`, "23P01");
+    const filter = `date='${date}' and barber_id=${primary}`;
+    await db.exec(`update bookings set status='cancelled' where ${filter}`);
+    await db.query(reserve("10:00"));
+    await rejected(`update bookings set status='confirmed' where ${filter}
+      and status='cancelled'`, "23P01");
+  });
+
+  test("grilla de 45 minutos desde la apertura y excepciones compartidas", async () => {
+    for (const time of ["09:15", "10:30", "19:45"]) {
+      await rejected(reserve(time), "PT409");
+    }
+    for (const time of ["10:00", "10:45", "19:00"]) {
+      assert.deepEqual(await rows(reserve(time)), [{ duration: 45 }]);
+    }
+    await rejected(reserve("12:15", second, "a@example.com", sunday), "PT409");
+    await db.exec(`insert into days(date,opens,closes) values ('${sunday}','12:15','13:45')`);
+    for (const barber of [primary, second]) {
+      await rejected(reserve("12:45", barber, "a@example.com", sunday), "PT409");
+      await db.query(reserve("13:00", barber, "a@example.com", sunday));
+    }
+    await db.exec(`update bookings set status='cancelled' where barber_id=${primary} and date='${sunday}'`);
+    await rejected(`update days set closed=true where date='${sunday}'`, "PT409");
+  });
+
+  test("el correo normalizado identifica al cliente entre barberos y fechas", async () => {
+    await db.query(reserve("10:00", primary, " QA@example.COM "));
+    await db.query(reserve("10:00", second, "qa@example.com"));
+    await db.query(reserve("10:45", second, "otro@example.com"));
+    assert.deepEqual(await rows(`select lower(trim(c.email)) as email,count(*)::int as total
+      from bookings b join clients c on b.client_id=c.id
+      group by c.id,c.email order by email`), [
+      { email: "otro@example.com", total: 1 },
+      { email: "qa@example.com", total: 4 },
+    ]);
+    assert.deepEqual(await rows("select count(*)::int as total from clients"), [{ total: 2 }]);
+  });
+
+  test("un conflicto revierte el alta y la actualización del cliente", async () => {
+    await db.query(reserve("10:00"));
+    const snapshot = await rows("select * from clients order by id");
+    await rejected(reserve("10:00", primary, "fallo@example.com"), "23P01");
+    await rejected(reserve("10:00", primary, "qa@example.com"), "23P01");
+    assert.deepEqual(await rows("select * from clients order by id"), snapshot);
+  });
+
+  test("desactivar impide reservar o reasignar sin perder el historial", async () => {
+    await db.query(reserve("10:00", second));
+    await db.query(reserve("10:45"));
+    await db.exec(`update barbers set active=false where id=${second}`);
+    await rejected(reserve("11:30", second), "PT404");
+    await rejected(`update bookings set barber_id=${second} where date='${date}'
+      and time='10:45'`, "PT404");
+    assert.deepEqual(await rows(`select status from bookings where barber_id=${second}`),
+      [{ status: "confirmed" }]);
+    await db.exec(`update bookings set status='cancelled' where barber_id=${second}`);
+    await rejected(`update bookings set status='confirmed' where barber_id=${second}`, "PT404");
+    await rejected(`delete from barbers where id=${second}`, "23503");
+  });
+
+  for (const role of ["anon", "authenticated"]) {
+    test(`${role} sin permisos directos y con RLS en clientes y barberos`, async () => {
+      await db.exec(`reset role; set local role ${role}`);
+      for (const table of ["clients", "barbers"]) {
+        assert.deepEqual(await rows(`select has_table_privilege(current_user,'${table}',
+          'SELECT,INSERT,UPDATE,DELETE,TRUNCATE,REFERENCES,TRIGGER') as allowed`),
+        [{ allowed: false }]);
+      }
+      await db.exec(`reset role; grant select on clients,barbers to ${role}; set local role ${role}`);
+      assert.deepEqual(await rows("select * from clients"), []);
+      assert.deepEqual(await rows("select * from barbers"), []);
+    });
+  }
 });

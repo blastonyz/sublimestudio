@@ -62,7 +62,10 @@
   border-radius: 6px;
   padding: 10px 12px;
 }
-.modal select { text-overflow: ellipsis; }
+.team { display:flex; flex-wrap:wrap; gap:10px; margin:0 0 18px; padding:0; border:0; min-width:0 }
+.team legend { margin-bottom:10px; color:var(--silver); padding:0 }
+.team button { padding:9px 20px; border:1px solid var(--line); background:#191919; overflow-wrap:anywhere }
+.team button[aria-pressed=true] { border-color:var(--gold); background:#302a20; color:var(--gold) }
 .schedule {
   display: grid;
   grid-template-columns: minmax(0, 1.2fr) minmax(0, 1fr);

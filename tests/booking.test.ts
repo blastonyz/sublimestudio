@@ -1,41 +1,61 @@
 import { test } from "node:test"
 import assert from "node:assert/strict"
-import { adminBooking, booking, slotsFor } from "../lib/booking"
+import { adminBooking, adminBookingFilters, availability, booking, slotsFor } from "../lib/booking"
 
 const now = new Date("2026-01-01T00:00Z")
 const tue = "2026-01-06"
 const day = { opens: "09:15", closes: "11:00", closed: false }
 
+test("el listado admin consulta todos los turnos o filtra por un UUID de barbero", () => {
+  const barber_id = "83428560-2522-41fc-8847-9df882451002"
+  assert.deepEqual(adminBookingFilters.parse({}), {})
+  assert.deepEqual(adminBookingFilters.parse({ barber_id, status: "confirmed" }), { barber_id })
+  for (const invalid of ["", "Oziel"]) {
+    assert.equal(adminBookingFilters.safeParse({ barber_id: invalid }).success, false)
+  }
+})
+
 test("martes a sábado de 10 a 20 con el servicio completo dentro del día", () => {
   for (let d = 4; d <= 10; d++) {
     const date = "2026-01-" + String(d).padStart(2, "0")
-    const slots = slotsFor(date, 45, null, [], now)
-    assert.equal(slots.length, d < 6 ? 0 : 19)
+    const slots = slotsFor(date, null, [], now)
+    assert.equal(slots.length, d < 6 ? 0 : 13)
     if (slots.length) assert.deepEqual([slots[0], slots.at(-1)], ["10:00", "19:00"])
   }
 })
 
 test("la excepción abre un domingo y define el origen de la grilla", () => {
-  assert.deepEqual(slotsFor("2026-01-04", 45, day, [], now), ["09:15", "09:45", "10:15"])
-  assert.deepEqual(slotsFor(tue, 30, { ...day, closed: true }, [], now), [])
+  assert.deepEqual(slotsFor("2026-01-04", day, [], now), ["09:15", "10:00"])
+  assert.deepEqual(slotsFor(tue, { ...day, closed: true }, [], now), [])
 })
 
 test("excluye intersecciones en ambos extremos y permite contigüidad", () => {
   const busy = [{ time: "11:00", duration: 45 }]
-  assert.deepEqual(slotsFor(tue, 60, null, busy, now).slice(0, 2), ["10:00", "12:00"])
-  assert.equal(slotsFor(tue, 60, null, [{ time: "11:00", duration: 60 }], now)[1], "12:00")
+  assert.deepEqual(slotsFor(tue, null, busy, now).slice(0, 2), ["10:00", "12:15"])
+  const historical = [{ time: "10:45", duration: 90 }]
+  assert.deepEqual(slotsFor(tue, null, historical, now).slice(0, 2), ["10:00", "12:15"])
 })
 
 test("hora argentina, incluidos el minuto actual y el cambio de fecha UTC", () => {
-  assert.equal(slotsFor(tue, 30, null, [], new Date(tue + "T13:30Z"))[0], "11:00")
-  assert.deepEqual(slotsFor(tue, 30, null, [], new Date("2026-01-07T04:00Z")), [])
-  assert.deepEqual(slotsFor(tue, 30, { ...day, opens: "21:00", closes: "22:00" },
-    [], new Date("2026-01-07T00:05Z")), ["21:30"])
+  assert.equal(slotsFor(tue, null, [], new Date(tue + "T13:45Z"))[0], "11:30")
+  assert.deepEqual(slotsFor(tue, null, [], new Date("2026-01-07T04:00Z")), [])
+  assert.deepEqual(slotsFor(tue, { ...day, opens: "21:00", closes: "22:30" },
+    [], new Date("2026-01-07T00:05Z")), ["21:45"])
 })
 
 test("el formulario público valida contacto, fecha, hora e impide inyectar estado o duración", () => {
   const form = { date: tue, time: "10:00", service_id: "83428560-2522-41fc-8847-9df882451001",
-    name: " Ana ", email: "ana@example.com", whatsapp: "+54 9 11 1234-5678" }
+    barber_id: "83428560-2522-41fc-8847-9df882451002", name: " Ana ", email: "ana@example.com", whatsapp: "+54 9 11 1234-5678" }
+  for (const barber_id of [undefined, "", "Oziel"]) {
+    const invalid = { ...form, barber_id }
+    assert.equal(availability.safeParse(invalid).success, false)
+    assert.equal(booking.safeParse(invalid).success, false)
+    assert.equal(adminBooking.safeParse({ ...invalid, status: "confirmed" }).success, false)
+  }
+  const forged = { ...form, client_id: form.barber_id }
+  assert.equal(booking.safeParse(forged).success, false)
+  assert.equal(adminBooking.safeParse({ ...forged, status: "confirmed" }).success, false)
+  assert.equal(availability.parse(form).barber_id, form.barber_id)
   assert.equal(booking.parse(form).name, "Ana")
   for (const invalid of [{ date: "2026-02-29" }, { time: "24:00" }, { service_id: "x" },
     { email: "ana" }, { name: " " }, { whatsapp: "123" }, { status: "cancelled" }, { duration: 1 }]) {

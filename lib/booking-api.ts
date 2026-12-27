@@ -1,6 +1,6 @@
 import { adminGuard, failure } from "@/lib/http"
 import { db } from "@/lib/db"
-import { adminBooking, uuid } from "./booking"
+import { adminBooking, slotsFor, uuid } from "./booking"
 
 export function bookingError(error: { code: string }) {
   switch (error.code) {
@@ -9,13 +9,39 @@ export function bookingError(error: { code: string }) {
       return failure("Ese horario ya no está disponible.", 409)
     case "23503":
     case "PT404":
-      return failure("Servicio no disponible.", 404)
+      return failure("Servicio o barbero no disponible.", 404)
+    case "PT400":
     case "23514":
     case "22008":
       return failure("Revisá los datos del turno.", 400)
     default:
       return failure("No pudimos consultar o guardar el turno.", 500)
   }
+}
+
+type Selection = { service_id: string; barber_id: string; date: string }
+
+export async function bookingOptions(client: ReturnType<typeof db>, selection: Selection) {
+  const { service_id, barber_id, date } = selection
+  const [service, barber, day] = await Promise.all([
+    client.from("services").select("id").eq("id", service_id)
+      .eq("active", true).eq("is_haircut", true).maybeSingle(),
+    client.from("barbers").select("name").eq("id", barber_id).eq("active", true).maybeSingle(),
+    client.from("days").select("opens,closes,closed").eq("date", date).maybeSingle(),
+  ])
+  const error = service.error ?? barber.error ?? day.error
+  if (error) return bookingError(error)
+  if (!service.data) return failure("Servicio no disponible.", 404)
+  if (!barber.data) return failure("Barbero no disponible.", 404)
+  return { barber: barber.data, day: day.data }
+}
+
+export async function validateSlot(client: ReturnType<typeof db>, input: Selection & { time: string }) {
+  const options = await bookingOptions(client, input)
+  if (options instanceof Response) return options
+  // SQL comprueba los solapamientos al escribir, incluso entre solicitudes concurrentes.
+  if (!slotsFor(input.date, options.day, []).includes(input.time)) return bookingError({ code: "PT409" })
+  return options
 }
 
 export async function handleBooking(action: () => Promise<Response>, admin = false) {
@@ -39,9 +65,27 @@ export async function saveAdminBooking(request: Request, id?: string) {
     return failure("Revisá los datos del turno.", 400)
   }
   // PostgreSQL fija la duración según el servicio y conserva la original en ediciones de contacto.
-  const { service_id, date, time, name, email, whatsapp, status } = input.data
-  const values = { service_id, date, time, name, email, whatsapp, status }
-  const table = db().from("bookings")
+  const { service_id, barber_id, date, time, name, email, whatsapp, status } = input.data
+  const values = { service_id, barber_id, date, time, name, email, whatsapp, status }
+  const client = db()
+  let validate = true
+  if (id) {
+    const { data: previous, error } = await client.from("bookings")
+      .select("service_id,barber_id,date,time,status").eq("id", id).maybeSingle()
+    if (error) return bookingError(error)
+    if (!previous) return failure("Turno inexistente.", 404)
+    // Permitir cancelar o corregir el contacto de un turno histórico sin reprogramarlo.
+    validate = previous.service_id !== service_id || previous.barber_id !== barber_id ||
+      previous.date !== date || previous.time.slice(0, 5) !== time ||
+      (previous.status !== status && status === "confirmed")
+  }
+  if (validate) {
+    const options = status === "confirmed"
+      ? await validateSlot(client, values)
+      : await bookingOptions(client, values)
+    if (options instanceof Response) return options
+  }
+  const table = client.from("bookings")
   const query = id ? table.update(values).eq("id", id) : table.insert(values)
   const { data, error } = await query.select().maybeSingle()
   if (error) return bookingError(error)
