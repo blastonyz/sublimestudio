@@ -1,0 +1,65 @@
+.toolbar, .toolbar a {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.toolbar {
+  flex-wrap: wrap;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--line);
+  padding-bottom: 16px;
+}
+
+.toolbar a { color: var(--gold); font-weight: 600; }
+.toolbar a:hover { text-decoration: underline; text-underline-offset: 4px; }
+
+.form {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 1fr) auto;
+  align-items: end;
+  gap: 14px;
+  padding: 18px;
+  background: #151517;
+  border: 1px solid var(--line);
+  border-radius: 12px;
+}
+
+.form label {
+  display: grid;
+  min-width: 0;
+  gap: 5px;
+  font-size: 14px;
+  color: #d3d3d8;
+}
+
+.form input, .form select {
+  min-width: 0;
+  width: 100%;
+  height: 42px;
+  padding: 9px;
+  font-size: 16px;
+  color: white;
+  background: #0b0b0c;
+  border: 1px solid #47474b;
+  border-radius: 6px;
+}
+
+.title {
+  margin: 30px 0 14px;
+  font: 700 28px/1.1 "Barlow Condensed", sans-serif;
+  text-transform: uppercase;
+}
+
+.title + div article button {
+  justify-self: end;
+  padding: 8px 13px;
+}
+
+@media (max-width: 740px) {
+  .form { grid-template-columns: 1fr; padding: 14px; }
+}
+
+@media (max-width: 600px) {
+  .title + div article button { justify-self: start; margin-top: 8px; }
+}

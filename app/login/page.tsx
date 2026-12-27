@@ -13,6 +13,7 @@ export default async function LoginPage() {
   const configured = authConfigured();
   const user = configured ? (await auth())?.user : null;
   if (user?.role === "ADMIN") redirect("/admin");
+  if (user?.role === "BARBER") redirect("/barbero");
 
   return (
     <main className={styles.main}>

@@ -211,6 +211,13 @@ describe("migración multibarbero", () => {
       update bookings set status='cancelled', email='  QA@Example.COM ' where time='12:00';
     `);
     await db.exec(await readFile(new URL("multibarber.sql", directory), "utf8"));
+    await db.exec(`
+      alter table auth.users add column email text, add column email_confirmed_at timestamptz,
+        add column deleted_at timestamptz, add column is_anonymous boolean default false;
+      update auth.users set email=case when id='${admin}' then 'admin@example.com' else 'staff@example.com' end,
+        email_confirmed_at=now();
+    `);
+    await db.exec(await readFile(new URL("barber-access.sql", directory), "utf8"));
   });
 
   beforeEach(async () => {
@@ -218,6 +225,38 @@ describe("migración multibarbero", () => {
       set local role service_role;
       insert into barbers(id,name,active) values (${second},'Segundo',true);
     `);
+  });
+
+  test("BARBER ve solo su agenda, incluso con reservas simultáneas, y pierde acceso al revocar", async () => {
+    await db.query(reserve("10:00", primary));
+    await db.query(reserve("10:00", second));
+    await db.query(`select grant_barber_access('${admin}',${second},'Staff@Example.com')`);
+    const query = `select * from barber_schedule('${customer}')`;
+    const own = await rows(query);
+    assert.deepEqual(own, await rows(`select id,name,date,time,duration,status from bookings where barber_id=${second}`));
+    assert.equal(own.length, 1);
+    await db.query(`update barbers set active=false where id=${second}`);
+    await rejected(query, "PT403");
+    await db.query(`update barbers set active=true where id=${second}`);
+    await rejected(`select revoke_barber_access('${admin}',${primary},'${customer}')`, "PT409");
+    await db.query(`select revoke_barber_access('${admin}',${second},'${customer}')`);
+    await rejected(query, "PT403");
+    assert.deepEqual(await rows(`select user_id from barber_access_list('${admin}') where id=${second}`), [{user_id:null}]);
+  });
+
+  test("solo ADMIN autoriza una cuenta verificada y no puede reasignar un ADMIN", async () => {
+    const authorize = `select grant_barber_access('${admin}',${second},'staff@example.com')`;
+    await rejected(authorize.replace(admin, customer), "PT403");
+    await rejected(authorize.replace("staff@", "admin@"), "PT409");
+    await rejected(authorize.replace("staff@", "missing@"), "PT404");
+    await db.query(authorize);
+    await rejected(authorize.replace(second, primary), "PT409");
+    await db.exec("reset role; set local role authenticated");
+    await rejected(authorize, "42501");
+    await rejected(`select * from barber_schedule('${customer}')`, "42501");
+    await rejected(`select * from barber_access_list('${admin}')`, "42501");
+    await rejected(`select revoke_barber_access('${admin}',${second},'${customer}')`, "42501");
+    await rejected("update user_roles set role='ADMIN'", "42501");
   });
 
   test("Oziel conserva turnos, duración y servicio originales, incluso cancelados", async () => {

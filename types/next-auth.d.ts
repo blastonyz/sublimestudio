@@ -9,7 +9,7 @@ declare module "next-auth" {
   interface Session {
     user: DefaultSession["user"] & {
       id: string;
-      role: "ADMIN" | "CUSTOMER" | null;
+      role: "ADMIN" | "BARBER" | "CUSTOMER" | null;
     };
   }
 }

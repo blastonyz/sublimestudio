@@ -19,7 +19,7 @@ La reserva toma la duración del servicio en la base. Los rangos semiabiertos pe
 ## Puesta en marcha
 1. Instalar con npm ci y copiar .env.example a .env.local. Completar claves de Supabase, AUTH_SECRET aleatorio, AUTH_URL del entorno, RESEND_API_KEY, EMAIL_FROM verificado y NEXT_PUBLIC_WHATSAPP_NUMBER internacional con código de país.
 2. En un proyecto Supabase nuevo ejecutar una vez supabase/roles.sql, supabase/products.sql, supabase/agenda.sql y supabase/multibarber.sql, en ese orden. En una instalación con la agenda anterior ejecutar únicamente supabase/multibarber.sql.
-3. Crear el usuario del local en Auth, verificarlo y ejecutar el UPDATE comentado al final de roles.sql con su UUID.
+3. Aplicar supabase/barber-access.sql después de multibarber.sql para habilitar los accesos individuales. Crear el usuario administrador en Auth, verificarlo y ejecutar el UPDATE comentado al final de roles.sql con su UUID.
 4. Configurar CLOUDINARY_URL en el entorno del servidor. Iniciar con npm run dev. Ingresar en /login y revisar precios y horarios en /admin.
 5. Antes de publicar, probar dos reservas simultáneas en conexiones independientes, entrega de correo y revocación de rol con una cuenta de prueba.
 

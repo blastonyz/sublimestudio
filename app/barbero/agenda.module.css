@@ -1,0 +1,86 @@
+.panel {
+  --gold: #e6c27d;
+  min-height: 100dvh;
+  background: #0c0c0e;
+  padding: 20px max(4vw, (100% - 1180px) / 2) 48px;
+}
+.row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding-block: 20px;
+}
+.panel header {
+  border-bottom: 1px solid #313136;
+  padding-top: 0;
+  color: var(--gold);
+}
+.panel h1 {
+  margin: 0;
+  font: 700 clamp(36px, 5vw, 54px) "Barlow Condensed", sans-serif;
+  text-transform: uppercase;
+}
+.panel small { color: #bcc0c7; }
+.button {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-height: 42px;
+  background: #19191c;
+  border: 1px solid #414146;
+  border-radius: 7px;
+  padding: 8px 13px;
+  color: #faf9f7;
+  font-size: 14px;
+}
+.button svg, .panel [role="alert"] { color: var(--gold); }
+.button:hover:enabled { border-color: var(--gold); }
+.button:disabled { opacity: .6; }
+
+.calendar {
+  --fc-border-color: #353538;
+  --fc-today-bg-color: #e6c27d0d;
+  --fc-event-bg-color: var(--gold);
+  --fc-event-border-color: #bd974e;
+  --fc-event-text-color: #16120c;
+  --fc-button-bg-color: #212124;
+  --fc-button-border-color: #414146;
+  --fc-button-hover-bg-color: #353538;
+  --fc-button-hover-border-color: #746344;
+  --fc-button-active-bg-color: #51442c;
+  --fc-button-active-border-color: #957849;
+  background: #151517;
+  border: 1px solid #313136;
+  border-radius: 10px;
+  padding: 18px;
+  font-size: 15px;
+}
+.calendar :global(.fc .fc-toolbar-title) { font-size: 1.2rem; }
+.calendar :global(.fc-col-header-cell-cushion) { padding-block: 10px; }
+.calendar :global(.fc-day-today) { color: var(--gold); }
+.calendar :global(.fc-daygrid-day-frame) { min-height: 260px; }
+.calendar :global(.fc-view-harness) { overflow-x: auto; }
+.calendar :global(.fc-dayGridWeek-view) { min-width: 920px; }
+.calendar .cancelled {
+  --fc-event-bg-color: #414145;
+  --fc-event-border-color: #73747a;
+  --fc-event-text-color: #dedee1;
+}
+.booking {
+  display: grid;
+  gap: 3px;
+  padding: 8px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
+}
+.booking strong { font-size: 16px; }
+@media (max-width: 760px) {
+  .calendar { padding: 12px 6px; font-size: 14px; }
+  .calendar :global(.fc .fc-toolbar) { flex-wrap: wrap; gap: 10px; justify-content: center; }
+  .calendar :global(.fc-toolbar-chunk:nth-child(2)) { width: 100%; order: -1; text-align: center; }
+  .calendar :global(.fc .fc-button) { padding: 8px 6px; }
+}
