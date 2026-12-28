@@ -1,4 +1,5 @@
 import { adminGuard, failure } from "@/lib/http"
+import { notifyBarber } from "./barber-email"
 import { db } from "@/lib/db"
 import { adminBooking, slotsFor, uuid } from "./booking"
 
@@ -93,5 +94,7 @@ export async function saveAdminBooking(request: Request, id?: string) {
   const query = id ? table.update(values).eq("id", id) : table.insert(values)
   const { data, error } = await query.select().maybeSingle()
   if (error) return bookingError(error)
-  return data ? Response.json(data, { status: id ? 200 : 201 }) : failure("Turno inexistente.", 404)
+  if (!data) return failure("Turno inexistente.", 404)
+  if (validate && data.status === "confirmed") await notifyBarber(client, data, Boolean(id))
+  return Response.json(data, { status: id ? 200 : 201 })
 }

@@ -1,4 +1,5 @@
 import Link from "next/link";
+import BookingAlerts from "@/components/BookingAlerts";
 import { redirect } from "next/navigation";
 import { isAdmin } from "@/auth";
 import { logout } from "@/app/login/actions";
@@ -12,7 +13,9 @@ export default async function AdminLayout({ children }: { children: React.ReactN
     <>
       <form action={logout} className={styles.bar}>
         <span>Sublime Studio</span>
+        <BookingAlerts />
         <div className={styles.barActions}>
+          <Link href="/admin/bloqueos">Bloqueos</Link>
           <Link href="/admin/accesos">Accesos</Link>
           <button>Cerrar sesión</button>
         </div>

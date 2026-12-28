@@ -1,0 +1,35 @@
+.alerts, .alerts button, .toast {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+.alerts { flex-wrap: wrap; }
+.alerts button {
+  min-height: 42px;
+  background: transparent;
+  color: #ceced2;
+  padding: 6px;
+  border: 0;
+  font: 600 14px/1.2 "DM Sans", sans-serif;
+}
+.alerts button[aria-pressed=true], .alerts button:hover:enabled { color: #e6c27d; }
+.alerts .state { font-size: 13px; color: #efc484; }
+.alerts .state:disabled { cursor: default; }
+.state::before { content: ""; width: 7px; height: 7px; border-radius: 50%; background: currentColor; }
+.alerts button[data-live=true] { color: #9bd3ac; }
+.toast {
+  position: fixed;
+  right: 16px;
+  bottom: 20px;
+  max-width: calc(100vw - 32px);
+  z-index: 1000;
+  border-radius: 10px;
+  border: 1px solid #967342;
+  background: #191819;
+  box-shadow: 0 8px 32px #0009;
+  padding: 8px 12px;
+  color: #fffaf1;
+  font-size: 15px;
+}
+.toast svg { color: #e6c27d; flex-shrink: 0; }
+.toast button { min-width: 40px; justify-content: center; }

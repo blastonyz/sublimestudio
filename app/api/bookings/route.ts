@@ -1,4 +1,6 @@
+import { isIP } from "node:net"
 import { Resend } from "resend"
+import { notifyBarber } from "@/lib/barber-email"
 import { booking } from "@/lib/booking"
 import { bookingError, handleBooking, validateSlot } from "@/lib/booking-api"
 import { db } from "@/lib/db"
@@ -24,13 +26,30 @@ export function POST(request: Request) {
   return handleBooking(async () => {
     const input = booking.safeParse(await request.json().catch(() => null))
     if (!input.success) return failure("Revisá los datos del turno.", 400)
+    // Vercel establece la IP de origen. No aceptar IP ni navegador desde el JSON.
+    const ip = (request.headers.get("x-vercel-forwarded-for") ??
+      request.headers.get("x-real-ip") ?? request.headers.get("x-forwarded-for") ?? "").trim()
+    if (!isIP(ip) || ip.includes("%")) return failure("No pudimos validar tu conexión. Contactanos por WhatsApp.", 400)
+    const agent = (request.headers.get("user-agent") || "").trim().replace(/\s+/g, " ").toLowerCase() || "sin identificador"
+    if (Buffer.byteLength(agent) > 2048) return failure("Navegador no válido.", 400)
     const client = db()
     const options = await validateSlot(client, input.data)
     if (options instanceof Response) return options
-    const { data, error } = await client.from("bookings").insert(input.data).select("id").single()
+    const { data, error } = await client.rpc("reserve_online", {
+      p_ip: ip, p_agent: agent, p_booking: input.data,
+    })
     if (error) return bookingError(error)
+    if (data?.duplicate) return failure("Este turno ya fue reservado. Revisá tu correo o contactanos por WhatsApp.", 422)
+    if (data?.retry_after) {
+      return Response.json({ error: "Ya se hizo una reserva desde esta conexión y navegador en los últimos 7 días. Para otro turno, escribinos por WhatsApp." },
+        { status: 429, headers: { "Retry-After": String(data.retry_after), "Cache-Control": "no-store" } })
+    }
+    if (!data?.id) return failure("No pudimos confirmar el turno.", 500)
     const { email, date, time } = input.data
-    const emailSent = await confirmByEmail(email, date, time, options.barber.name)
+    const [emailSent] = await Promise.all([
+      confirmByEmail(email, date, time, options.barber.name),
+      notifyBarber(client, { id: data.id, barber_id: input.data.barber_id, date, time, status: "confirmed" }),
+    ])
     return Response.json({ id: data.id, emailSent }, { status: 201 })
   })
 }
