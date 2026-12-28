@@ -238,6 +238,9 @@ describe("migración multibarbero", () => {
     `);
     await db.exec(await readFile(new URL("realtime.sql", directory), "utf8"));
     await db.exec(await readFile(new URL("booking-limits.sql", directory), "utf8"));
+    await db.exec(await readFile(new URL("booking-limits-three.sql", directory), "utf8"));
+    await db.exec(await readFile(new URL("shop-hours.sql", directory), "utf8"));
+    await db.exec(await readFile(new URL("permanent-bans.sql", directory), "utf8"));
   });
 
   beforeEach(async () => {
@@ -392,16 +395,25 @@ describe("migración multibarbero", () => {
     assert.deepEqual(await rows(online("10:45")),[{receipt:{duplicate:true}}]);
     assert.deepEqual(await rows(limits),[{ip:"2001:db8::1",blocked:false}]);
     const main = (await db.query<{id:string}>("select id from barbers where is_primary")).rows[0].id;
-    assert.deepEqual(await rows(online("11:30","chrome","2001:0db8::1",main)),[{receipt:{retry_after:604800}}]);
-    assert.deepEqual(await rows(limits),[{ip:"2001:db8::1",blocked:true}]);
+    await db.query(online("11:30","chrome","2001:0db8::1",main).replace("Leo","Ana"));
+    await db.query(online("12:15","chrome","2001:db8::1",main).replace("Leo","Teo"));
+    assert.equal((await rows(limits)).length,3);
+    assert.deepEqual(await rows(online("10:45")),[{receipt:{duplicate:true}}]);
+    assert.deepEqual(await rows(online("13:00","chrome","2001:0db8::1",main)),[{receipt:{retry_after:604800}}]);
+    assert.equal((await rows(limits + " where blocked_at is not null")).length,1);
+    assert.equal((await rows("select id from bookings where time='13:00' and date='2099-01-07'")).length,0);
     await db.query(online("11:30","firefox"));
     await db.query(online("12:15","chrome","192.0.2.1"));
-    assert.equal((await rows(limits)).length,3);
+    assert.equal((await rows(limits)).length,5);
     await db.exec("delete from booking_limits where ip='192.0.2.1'");
     await db.query(online("13:00","chrome","192.0.2.1"));
-    await db.exec("reset role; update booking_limits set expires_at=now() where ip='2001:db8::1'; set local role service_role");
+    await db.exec("reset role; update booking_limits set expires_at=now() where blocked_at is not null; set local role service_role");
     await db.query(online("13:45"));
-    assert.equal((await rows(limits)).length,2);
+    assert.equal((await rows(limits)).length,5);
+    assert.deepEqual(await rows(online("14:30")),[{receipt:{retry_after:604800}}]);
+    await db.exec("delete from booking_limits where slot=2 and user_agent='chrome'");
+    await db.query(online("14:30"));
+    assert.deepEqual(await rows(online("15:15")),[{receipt:{retry_after:604800}}]);
     for (const role of ["anon","authenticated"]) {
       await db.exec(`reset role; set local role ${role}`);
       await rejected(online("14:30"), "42501");
@@ -409,6 +421,46 @@ describe("migración multibarbero", () => {
       await rejected("select * from booking_limits","42501");
     }
   });
+
+  test("semana general, grilla, excepciones, protección de reservas y permisos", async () => {
+    const week = Array.from({length:7},(_,i)=>({opens:"09:15",closes:"18:00",closed:i===6}))
+    const save = () => `select save_shop_hours('${JSON.stringify(week)}')`
+    await db.query(save())
+    assert.deepEqual(await rows(`select * from shop_day('${date}')`),[week[2]])
+    await db.query(reserve("09:15",second))
+    await rejected(reserve("10:15",primary),"PT409")
+    await rejected(reserve("17:30",primary),"PT409")
+    week[2].closed = true
+    await rejected(save(),"PT409")
+    assert.deepEqual(await rows(`select closed from shop_day('${date}')`),[{closed:false}])
+    await db.query(`insert into days(date,opens,closes) values ('${date}','09:15','20:00')`)
+    await db.query(save())
+    await db.query(reserve("19:00",primary))
+    await rejected(`delete from days where date='${date}'`,"PT409")
+    await rejected(reserve("10:00",primary,"test@example.com","2099-01-14"),"PT409")
+    await db.exec("reset role; set local role authenticated")
+    await rejected(save(),"42501")
+  })
+
+  test("bloqueo permanente exacto, independiente de cupos y reversible",async()=>{
+    const online = (time:string,agent="chrome",ip="192.0.2.1") =>
+      `select reserve_online('${ip}','${agent}','${JSON.stringify({
+        service_id:corte,barber_id:other,date,time,name:"Leo",whatsapp:"1122334455",email:"leo@example.com"
+      })}') as receipt`
+    await db.query(online("10:00"))
+    await db.query("select ban_booking_origin(booking_id) from booking_limits")
+    await db.query("delete from booking_limits")
+    await db.query(`delete from bookings where date='${date}'`)
+    assert.deepEqual(await rows(online("10:45")),[{receipt:{banned:true}}])
+    await db.query(online("10:45","firefox"))
+    await db.query(online("11:30","chrome","192.0.2.2"))
+    await db.query("delete from booking_bans")
+    await db.query(online("12:15"))
+    assert.equal((await rows("select * from booking_limits")).length,3)
+    await db.exec("reset role; set local role authenticated")
+    await rejected("select ban_booking_origin(null)","42501")
+    await rejected("select * from booking_bans","42501")
+  })
 
   test("Oziel conserva turnos, duración y servicio originales, incluso cancelados", async () => {
     assert.deepEqual(await rows("select name,active from barbers where is_primary"),

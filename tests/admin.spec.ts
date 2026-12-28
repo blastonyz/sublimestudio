@@ -48,6 +48,8 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
   const staff = "42f4766e-1f87-4588-99ad-4e61973ef909"
   let assigned = false
   let released = false
+  let banned = false
+  let shop = Array.from({length:7},(_,i)=>({opens:"10:00",closes:"20:00",closed:i===0 || i===6}))
   let removed: { id:string; name:string } | undefined
   let week = Array(7).fill(null)
   let products: object[] = []
@@ -73,6 +75,22 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
         refresh_token:"test-refresh", token_type:"bearer", expires_in:3600 })
     } else if (path === "/rest/v1/user_roles" && req.headers.authorization === "Bearer staff-token") {
       send({role:assigned ? "BARBER" : "CUSTOMER"})
+    } else if (path === "/rest/v1/shop_hours") {
+      send(shop)
+    } else if (path === "/rest/v1/rpc/save_shop_hours") {
+      let body = ""
+      for await (const chunk of req) body += chunk
+      shop = JSON.parse(body).p_week
+      send(null)
+    } else if (path === "/rest/v1/booking_bans") {
+      if (req.method === "DELETE") banned = false
+      send(banned ? [{id,ip:"192.0.2.3",user_agent:"test browser",created_at:"2026-12-21T12:00Z"}] : [])
+    } else if (path === "/rest/v1/rpc/ban_booking_origin") {
+      let body = ""
+      for await (const chunk of req) body += chunk
+      expect(JSON.parse(body).p_booking).toBe(id)
+      banned = true
+      send(null)
     } else if (path === "/rest/v1/rpc/list_booking_limits") {
       send(released ? [] : [{booking_id:id,ip:"192.0.2.3",user_agent:"test browser",name:"Leo",
         reserved_at:"2026-12-21T12:00Z",expires_at:"2026-12-28T12:00Z",blocked_at:"2026-12-22T12:00Z"}])
@@ -169,11 +187,23 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
     await page.getByLabel("Descartar aviso").click()
     await page.getByRole("link",{name:"Bloqueos"}).click()
     await expect(page.getByText("IP 192.0.2.3")).toBeVisible()
-    await page.getByText("User-Agent").click()
+    await page.getByText("User-Agent",{exact:true}).click()
     await expect(page.getByText("test browser")).toBeVisible()
+    await page.getByText("Bloquear permanentemente",{exact:true}).click()
+    await page.getByRole("button",{name:"Confirmar bloqueo"}).click()
+    await expect(page.getByText("Bloqueo permanente activo")).toBeVisible()
     await page.getByRole("button",{name:"Liberar cupo"}).click()
     await expect(page.getByText("No hay reservas web con un límite vigente.")).toBeVisible()
+    await page.getByRole("button",{name:"Levantar bloqueo"}).click()
+    await expect(page.getByText("No hay bloqueos permanentes.")).toBeVisible()
     await page.getByText("Volver al panel").click()
+    await page.getByRole("button",{name:"Horarios",exact:true}).click()
+    const monday = page.getByRole("group",{name:"Lunes"})
+    await monday.getByRole("checkbox").check()
+    await monday.getByLabel("Desde").fill("09:15")
+    await page.getByText("Guardar semana").click()
+    await expect(page.getByText("Horarios generales guardados.")).toBeVisible()
+    expect(shop[0]).toEqual({opens:"09:15",closes:"20:00",closed:false})
     await page.getByRole("button",{name:"Barberos",exact:true}).click()
     await page.getByRole("button",{name:"Nuevo barbero"}).click()
     await page.fill('dialog [name="name"]',"Leo")
@@ -302,7 +332,7 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
     expect(await barber.getByTestId("barber-hours").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
     const own = await barber.request.get("/api/barber/bookings?barber_id=" + staff)
     expect(await own.json()).toMatchObject([{name:"Cliente propio"}])
-    for (const section of ["access","bookings","days","products","services","clients","barbers"]) {
+    for (const section of ["access","bookings","days","products","services","clients","barbers","shop-hours"]) {
       expect((await barber.request.get("/api/admin/"+section)).status()).toBe(403)
     }
     expect((await barber.request.post("/api/admin/access",{data:{email:"staff@example.com",barber_id:id}})).status()).toBe(403)

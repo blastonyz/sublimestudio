@@ -2,6 +2,7 @@ import { isIP } from "node:net"
 import { Resend } from "resend"
 import { notifyBarber } from "@/lib/barber-email"
 import { booking } from "@/lib/booking"
+import { whatsappHint } from "@/lib/whatsapp"
 import { bookingError, handleBooking, validateSlot } from "@/lib/booking-api"
 import { db } from "@/lib/db"
 import { failure } from "@/lib/http"
@@ -25,7 +26,10 @@ async function confirmByEmail(email: string, date: string, time: string, barber:
 export function POST(request: Request) {
   return handleBooking(async () => {
     const input = booking.safeParse(await request.json().catch(() => null))
-    if (!input.success) return failure("Revisá los datos del turno.", 400)
+    if (!input.success) {
+      const phoneError = input.error.issues.some(issue => issue.path[0] === "whatsapp")
+      return failure(phoneError ? whatsappHint : "Revisá los datos del turno.", 400)
+    }
     // Vercel establece la IP de origen. No aceptar IP ni navegador desde el JSON.
     const ip = (request.headers.get("x-vercel-forwarded-for") ??
       request.headers.get("x-real-ip") ?? request.headers.get("x-forwarded-for") ?? "").trim()
@@ -40,8 +44,9 @@ export function POST(request: Request) {
     })
     if (error) return bookingError(error)
     if (data?.duplicate) return failure("Este turno ya fue reservado. Revisá tu correo o contactanos por WhatsApp.", 422)
+    if (data?.banned) return failure("No se permiten reservas online desde esta conexión y navegador. Contactanos por WhatsApp.", 403)
     if (data?.retry_after) {
-      return Response.json({ error: "Ya se hizo una reserva desde esta conexión y navegador en los últimos 7 días. Para otro turno, escribinos por WhatsApp." },
+      return Response.json({ error: "Ya se hicieron 3 reservas desde esta conexión y navegador en los últimos 7 días. Para otro turno, escribinos por WhatsApp." },
         { status: 429, headers: { "Retry-After": String(data.retry_after), "Cache-Control": "no-store" } })
     }
     if (!data?.id) return failure("No pudimos confirmar el turno.", 500)
