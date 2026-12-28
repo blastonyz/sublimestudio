@@ -21,7 +21,7 @@ function result({ data, error }: { data: unknown; error: {code: string} | null }
   if (error) {
     if (table === "barbers") {
       if (error.code === "23505") return failure("Ya existe un barbero con ese nombre.", 409)
-      if (error.code === "23503") return failure("Hay turnos o un acceso asociado. Revocá el acceso o desactivá al barbero.", 409)
+      if (error.code === "23503") return failure("No se pudo desvincular al barbero. Revisá la migración delete-barber.sql.", 409)
       if (error.code === "23514") return failure("El barbero principal debe permanecer activo.", 409)
     }
     if (error.code === "23505") return failure("Ya existe una excepción para esa fecha.", 409)

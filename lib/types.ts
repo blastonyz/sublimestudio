@@ -14,7 +14,8 @@ export type Day = { id: string; date: string; opens: string; closes: string; clo
 export type Booking = {
   id: string
   service_id: string
-  barber_id: string
+  barber_id: string | null
+  former_barber_name?: string | null
   client_id: string
   name: string
   email: string

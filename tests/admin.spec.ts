@@ -11,6 +11,7 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
   let role = "ADMIN"
   const staff = "42f4766e-1f87-4588-99ad-4e61973ef909"
   let assigned = false
+  let removed: { id:string; name:string } | undefined
   let week = Array(7).fill(null)
   let products: object[] = []
   const barbers = [{ id, name:"Oziel", active:true, is_primary:true }]
@@ -66,7 +67,13 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
       send({ role })
     } else if (path === "/rest/v1/barbers") {
       if (req.method === "GET") send(barbers)
-      else {
+      else if (req.method === "DELETE") {
+        const params = new URL(req.url!, "http://localhost").searchParams
+        expect(params.get("is_primary")).toBe("eq.false")
+        expect(params.get("id")).toBe("eq." + barbers[1].id)
+        removed = barbers.pop()
+        send([{id:removed!.id}])
+      } else {
         let body = ""
         for await (const chunk of req) body += chunk
         const added = { ...JSON.parse(body), id:"83428560-2522-41fc-8847-9df882451002", is_primary:false }
@@ -78,8 +85,10 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
       send(offset === "0" ? [{id,name:"Ana Gómez",email:"ana@example.com",whatsapp:"1122334455"}] : [])
     } else if (path === "/rest/v1/bookings") {
       const offset = new URL(req.url!, "http://localhost").searchParams.get("offset")
-      send(offset === "0" ? barbers.map((barber,index) => ({
-        id:barber.id, barber_id:barber.id, client_id:id, service_id:id, status:"confirmed",
+      const history = removed ? [...barbers,removed] : barbers
+      send(offset === "0" ? history.map((barber,index) => ({
+        id:barber.id, barber_id:barber === removed ? null : barber.id,
+        former_barber_name:barber === removed ? barber.name : null, client_id:id, service_id:id, status:"confirmed",
         name:"Cliente " + index, email:"client@example.com", whatsapp:"1122334455",
         date:"2099-01-06", time:"10:00", duration:45,
       })) : [])
@@ -121,6 +130,18 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
     await page.getByLabel("Filtrar por barbero").selectOption({label:"Leo"})
     await expect(page.getByText("Cliente 0")).toHaveCount(0)
     await expect(page.getByText("Cliente 1")).toBeVisible()
+    await page.getByRole("button",{name:"Barberos",exact:true}).click()
+    await page.getByText("Leo",{exact:true}).click()
+    await page.getByRole("button",{name:"Eliminar",exact:true}).click()
+    await page.getByRole("button",{name:"Sí, eliminar"}).click()
+    await expect(page.getByText("Registro eliminado.")).toBeVisible()
+    await page.getByRole("button",{name:"Turnos",exact:true}).click()
+    await page.getByRole("button",{name:"Lista",exact:true}).click()
+    await page.getByLabel("Filtrar por barbero").selectOption("unassigned")
+    await page.getByText("Cliente 1").click()
+    await expect(page.locator("dialog select[name=barber_id]")).toHaveValue("")
+    await expect(page.locator("dialog option:checked").first()).toContainText("Antes Leo")
+    await page.getByRole("button",{name:"Cerrar",exact:true}).click()
     await page.getByRole("button",{name:"Servicios",exact:true}).click()
     await page.getByText("Corte",{exact:true}).click()
     await page.fill('dialog [name="price"]',"19500")

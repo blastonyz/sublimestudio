@@ -55,7 +55,7 @@ export default function Editor({ section, singular, draft, services, barbers, se
   const preferred = activeBarbers.find(item => item.id === selectedBarber) ?? activeBarbers[0];
   const [date, setDate] = useState(day?.date ?? booking?.date ?? "");
   const [time, setTime] = useState(booking?.time.slice(0,5) ?? "");
-  const [barberId, setBarberId] = useState(booking?.barber_id ?? preferred?.id ?? "");
+  const [barberId, setBarberId] = useState(booking ? booking.barber_id : preferred?.id ?? "");
   const [status, setStatus] = useState(booking?.status ?? "confirmed");
   const cancelled = booking && status === "cancelled";
   const keepOriginal = booking && (cancelled || (booking.status === status &&
@@ -199,8 +199,9 @@ export default function Editor({ section, singular, draft, services, barbers, se
           {section === "bookings" && <>
             <strong>{serviceId === haircut?.id ? "Corte" : "Servicio anterior"} · {duration} min</strong>
             <label>Barbero
-              <select name="barber_id" required disabled={cancelled} value={cancelled ? booking.barber_id : barberId}
-                onChange={e => setBarberId(e.target.value)}>
+              <select name="barber_id" required={booking?.barber_id !== null || !keepOriginal} disabled={cancelled} value={(cancelled ? booking.barber_id : barberId) ?? ""}
+                onChange={e => setBarberId(e.target.value || null)}>
+                {booking?.barber_id === null && <option value="">Sin barbero · Antes {booking.former_barber_name}</option>}
                 {barbers.filter(item => item.active || item.id === booking?.barber_id).map(item =>
                   <option key={item.id} value={item.id}>{item.name}{!item.active && " (inactivo)"}</option>)}
               </select>
@@ -215,6 +216,7 @@ export default function Editor({ section, singular, draft, services, barbers, se
           </>}
         </fieldset>
         {removing && row && <p>¿Eliminar «{"name" in row ? row.name : row.date}»{"time" in row && ` del ${row.date} a las ${row.time.slice(0,5)}`}? Esta acción es permanente.</p>}
+        {removing && section === "barbers" && <p>Se revocará su acceso. Sus turnos se conservarán sin barbero asignado.</p>}
         {error && <p role="alert">{error}</p>}
         <div className={s.actions}>
           {canDelete && !removing && <button type="button" className={s.danger} disabled={busy}

@@ -220,6 +220,7 @@ describe("migración multibarbero", () => {
     await db.exec(await readFile(new URL("barber-access.sql", directory), "utf8"));
     await db.exec(await readFile(new URL("barber-directory.sql", directory), "utf8"));
     await db.exec(await readFile(new URL("barber-hours.sql", directory), "utf8"));
+    await db.exec(await readFile(new URL("delete-barber.sql", directory), "utf8"));
   });
 
   beforeEach(async () => {
@@ -425,7 +426,27 @@ describe("migración multibarbero", () => {
       [{ status: "confirmed" }]);
     await db.exec(`update bookings set status='cancelled' where barber_id=${second}`);
     await rejected(`update bookings set status='confirmed' where barber_id=${second}`, "PT404");
-    await rejected(`delete from barbers where id=${second}`, "23503");
+    await db.query(`delete from barbers where id=${second}`);
+    assert.deepEqual(await rows(`select status from bookings where barber_id is null`), [{status:"cancelled"}]);
+  });
+
+  test("eliminar con agenda y usuario conserva reservas y permite reasignar", async () => {
+    await db.query(`select link_barber_account('${admin}',${second},'${customer}')`);
+    await db.query(reserve("10:00",second));
+    await db.query(reserve("10:45",second));
+    await db.query(reserve("10:00",primary));
+    await rejected("delete from barbers where is_primary", "23514");
+    await rejected(`update bookings set barber_id=null where barber_id=${second}`, "PT404");
+    await db.query(`delete from barbers where id=${second}`);
+    assert.deepEqual(await rows(`select id from barbers where id=${second}`), []);
+    await rejected(`select barber_schedule('${customer}')`, "PT403");
+    assert.deepEqual(await rows(`select role,barber_id from user_roles where user_id='${customer}'`), [{role:"CUSTOMER",barber_id:null}]);
+    assert.deepEqual(await rows("select former_barber_name,status from bookings where barber_id is null"),
+      Array(2).fill({former_barber_name:"Segundo",status:"confirmed"}));
+    await rejected(`update bookings set barber_id=${primary} where barber_id is null and time='10:00'`, "23P01");
+    await db.query(`update bookings set barber_id=${primary} where barber_id is null and time='10:45'`);
+    await db.query("update bookings set status='cancelled' where barber_id is null");
+    assert.deepEqual(await rows("select status from bookings where barber_id is null"), [{status:"cancelled"}]);
   });
 
   for (const role of ["anon", "authenticated"]) {
