@@ -3,6 +3,42 @@ import { test, expect } from "@playwright/test"
 const base = "http://127.0.0.1:3281"
 test.use({ channel: "chrome", baseURL: base })
 
+test("registro sin invitación y sin permisos desde el acceso del equipo", async ({ page }) => {
+  await page.setViewportSize({width:390,height:844})
+  let requests = 0
+  await page.route("**/auth/v1/**", async route => {
+    const url = new URL(route.request().url())
+    expect(url.pathname).toBe("/auth/v1/signup")
+    expect(url.searchParams.get("redirect_to")).toBe(base + "/login")
+    const payload = route.request().postDataJSON()
+    expect(payload.data).toEqual({name:"Leo Pérez"})
+    expect(payload.email).toBe("leo@example.com")
+    expect(payload.password).toBe("Password-local-2026")
+    expect(payload.code_challenge).toBeTruthy()
+    requests++
+    return route.fulfill({json:{id:"83428560-2522-41fc-8847-9df882451001",email:payload.email}})
+  })
+  await page.goto("/login")
+  await page.getByRole("link",{name:"Registrarse"}).click()
+  await expect(page).toHaveURL(/modo=registro/)
+  await page.getByLabel("Nombre y apellido").fill("Leo Pérez")
+  await page.getByLabel("Correo electrónico").fill("Leo@Example.com")
+  await page.locator('[name="password"]').fill("Password-local-2026")
+  await page.locator('[name="repeat"]').fill("Password-local-2027")
+  await page.getByRole("button",{name:"Crear cuenta"}).click()
+  await expect(page.locator("form").getByRole("alert")).toContainText("no coinciden")
+  expect(requests).toBe(0)
+  await page.locator('[name="repeat"]').fill("Password-local-2026")
+  await page.getByRole("button",{name:"Crear cuenta"}).click()
+  await expect(page.getByRole("status")).toContainText("Revisá tu correo")
+  expect(requests).toBe(1)
+  await page.getByRole("link",{name:"Iniciar sesión"}).click()
+  await expect(page.getByText("Ingresar",{exact:true})).toBeVisible()
+  await page.goto("/login?code=mock")
+  await expect(page).toHaveURL(base + "/login")
+  expect((await page.request.get("/api/barber/hours")).status()).toBe(403)
+})
+
 test("recuperación por correo, cambio de contraseña y rechazo del enlace usado", async ({ page }) => {
   const user = { id:"83428560-2522-41fc-8847-9df882451001", email:"test@example.com" }
   let updates = 0
@@ -139,7 +175,13 @@ for (const width of [390, 1440]) {
     await expect(page.getByText("Turno confirmado",{exact:true})).toBeVisible()
     await expect(dialog).toContainText("Barbero: " + chosen.name)
     await page.getByRole("button", { name: "Listo" }).click()
-    await page.getByRole("link", { name: "Iniciar sesión" }).click()
+    await expect(page.locator('header a[href="/login"]')).toHaveCount(0)
+    const direct = page.locator("footer").getByRole("link", { name: "Acceso de barberos" })
+    await expect(direct).toBeVisible()
+    await expect(direct).toHaveAttribute("href", "/login")
+    await expect(page.locator("footer")).toHaveCSS("width", width + "px")
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width)
+    await direct.click()
     await expect(page).toHaveURL(/\/login$/)
     await expect(page.getByLabel("Contraseña")).toBeVisible()
   })
