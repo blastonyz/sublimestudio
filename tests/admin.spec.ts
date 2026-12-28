@@ -1,9 +1,45 @@
-import { test, expect } from "@playwright/test"
+import { test, expect, type Page } from "@playwright/test"
 import { createServer } from "node:http"
 import { once } from "node:events"
 import sharp from "sharp"
 
 test.use({ channel:"chrome", baseURL:"http://127.0.0.1:3281" })
+
+async function socketFor(page: Page, user: string, token: string) {
+  let publish: ((kind:string) => void) | undefined
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "Notification", {value:class {
+      static async requestPermission() { return "granted" }
+      constructor(_title: string, options: NotificationOptions) {
+        document.body.dataset.alertText = options.body
+      }
+      close() {}
+    }})
+    const original = OscillatorNode.prototype.start
+    OscillatorNode.prototype.start = function(time) {
+      document.body.dataset.chimes = String(Number(document.body.dataset.chimes ?? 0) + 1)
+      original.call(this,time)
+    }
+  })
+  await page.routeWebSocket("**/realtime/v1/websocket**", socket => {
+    socket.onMessage(message => {
+      const packet = JSON.parse(message.toString())
+      const {topic,ref,event,payload} = packet
+      if (event === "phx_join") {
+        expect(topic).toBe("realtime:agenda:" + user)
+        expect(payload.config.private).toBe(true)
+        expect(payload.access_token).toBe(token)
+        publish = kind => socket.send(JSON.stringify({topic,event:"broadcast",ref:null,
+          payload:{type:"broadcast",event:"booking",payload:{kind,date:"2099-02-03",time:"16:45"}}}))
+      }
+      socket.send(JSON.stringify({topic,ref,event:"phx_reply",payload:{status:"ok",response:{}}}))
+    })
+  })
+  return async (kind:string) => {
+    await expect(page.getByText("En vivo",{exact:true})).toBeVisible()
+    publish!(kind)
+  }
+}
 
 test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
   test.setTimeout(90000)
@@ -11,6 +47,7 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
   let role = "ADMIN"
   const staff = "42f4766e-1f87-4588-99ad-4e61973ef909"
   let assigned = false
+  let released = false
   let removed: { id:string; name:string } | undefined
   let week = Array(7).fill(null)
   let products: object[] = []
@@ -36,6 +73,13 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
         refresh_token:"test-refresh", token_type:"bearer", expires_in:3600 })
     } else if (path === "/rest/v1/user_roles" && req.headers.authorization === "Bearer staff-token") {
       send({role:assigned ? "BARBER" : "CUSTOMER"})
+    } else if (path === "/rest/v1/rpc/list_booking_limits") {
+      send(released ? [] : [{booking_id:id,ip:"192.0.2.3",user_agent:"test browser",name:"Leo",
+        reserved_at:"2026-12-21T12:00Z",expires_at:"2026-12-28T12:00Z",blocked_at:"2026-12-22T12:00Z"}])
+    } else if (path === "/rest/v1/booking_limits" && req.method === "DELETE") {
+      expect(new URL(req.url!, "http://localhost").searchParams.get("booking_id")).toBe("eq."+id)
+      released = true
+      send([])
     } else if (path?.startsWith("/rest/v1/rpc/")) {
       let body = ""
       for await (const chunk of req) body += chunk
@@ -113,16 +157,30 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
   server.listen(3282,"127.0.0.1")
   await once(server,"listening")
   try {
+    expect((await page.request.get("/api/realtime")).status()).toBe(403)
+    const adminAlert = await socketFor(page,id,"test-token")
     await page.goto("/login")
     await page.fill('[name="email"]',"test@example.com")
     await page.fill('[name="password"]',"test-password")
     await page.getByText("Ingresar",{exact:true}).click()
     await expect(page.locator(".fc")).toBeVisible({timeout:25000})
+    await adminAlert("created")
+    await expect(page.getByText("Nuevo turno · 03/02/2099 · 16:45")).toBeVisible()
+    await page.getByLabel("Descartar aviso").click()
+    await page.getByRole("link",{name:"Bloqueos"}).click()
+    await expect(page.getByText("IP 192.0.2.3")).toBeVisible()
+    await page.getByText("User-Agent").click()
+    await expect(page.getByText("test browser")).toBeVisible()
+    await page.getByRole("button",{name:"Liberar cupo"}).click()
+    await expect(page.getByText("No hay reservas web con un límite vigente.")).toBeVisible()
+    await page.getByText("Volver al panel").click()
     await page.getByRole("button",{name:"Barberos",exact:true}).click()
     await page.getByRole("button",{name:"Nuevo barbero"}).click()
     await page.fill('dialog [name="name"]',"Leo")
+    await page.getByLabel(/Correo para avisos/).fill("leo@example.com")
     await page.locator('dialog button[type="submit"]').click()
     await expect(page.getByText("Leo",{exact:true})).toBeVisible()
+    expect(barbers[1]).toMatchObject({notification_email:"leo@example.com"})
     await page.getByRole("button",{name:"Turnos",exact:true}).click()
     await page.getByRole("button",{name:"Lista",exact:true}).click()
     await expect(page.getByText("Cliente 0")).toBeVisible()
@@ -201,6 +259,7 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
     await page.getByText("Autorizar acceso").click()
     await expect(page.getByText("staff@example.com")).toBeVisible()
     const barber = await page.context().browser()!.newPage({baseURL:"http://127.0.0.1:3281"})
+    const staffAlert = await socketFor(barber,staff,"staff-token")
     await barber.goto("/login")
     await barber.fill('[name="email"]',"staff@example.com")
     await barber.fill('[name="password"]',"test-password")
@@ -209,6 +268,21 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
     await expect(barber.locator(".fc")).toBeVisible()
     await expect(barber.getByTestId("barber-booking")).toContainText("Cliente propio")
     await expect(barber.getByText("Productos")).toHaveCount(0)
+    await barber.getByRole("button",{name:"Sonido"}).click()
+    await expect(barber.locator("body")).toHaveAttribute("data-chimes","1")
+    const sync = barber.waitForResponse("**/api/barber/bookings")
+    await staffAlert("rescheduled")
+    await expect(barber.getByText("Turno reprogramado · 03/02/2099 · 16:45")).toBeVisible()
+    await expect(barber.locator("body")).toHaveAttribute("data-chimes","2")
+    expect((await sync).status()).toBe(200)
+    await barber.getByRole("button",{name:"Sonido"}).click()
+    await barber.getByRole("button",{name:"Avisos"}).click()
+    await expect(barber.getByRole("button",{name:"Avisos"})).toHaveAttribute("aria-pressed","true")
+    await barber.evaluate(() => Object.defineProperty(document,"hidden",{value:true,configurable:true}))
+    await staffAlert("cancelled")
+    await expect(barber.locator("body")).toHaveAttribute("data-alert-text","Turno cancelado · 03/02/2099 · 16:45")
+    await expect(barber.getByText("Turno cancelado · 03/02/2099 · 16:45")).toBeVisible()
+    await expect(barber.locator("body")).toHaveAttribute("data-chimes","2")
     expect((await barber.request.post("/api/admin/access/invite",{data:{email:"otro@example.com"}})).status()).toBe(403)
     expect((await barber.request.put("/api/barber/hours",{data:{week,barber_id:id}})).status()).toBe(400)
     await barber.setViewportSize({width:390,height:850})
@@ -234,6 +308,9 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
     expect((await barber.request.post("/api/admin/access",{data:{email:"staff@example.com",barber_id:id}})).status()).toBe(403)
     expect((await barber.request.delete("/api/admin/bookings/"+id)).status()).toBe(403)
     expect((await barber.request.post("/api/barber/bookings",{data:{}})).status()).toBe(405)
+    await barber.goto("/admin/bloqueos")
+    await expect(barber).toHaveURL(/\/barbero$/)
+    await expect(barber.getByText("IP 192.0.2.3")).toHaveCount(0)
     await barber.goto("/admin/accesos")
     await expect(barber).toHaveURL(/\/barbero$/)
     page.once("dialog", dialog => dialog.accept())
@@ -241,6 +318,7 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
     await expect(page.getByText("Acceso revocado.")).toBeVisible()
     await expect(page.getByLabel("Cuenta registrada")).toContainText("staff@example.com")
     expect((await barber.request.get("/api/barber/bookings")).status()).toBe(403)
+    expect((await barber.request.get("/api/realtime")).status()).toBe(403)
     expect((await barber.request.put("/api/barber/hours",{data:{week}})).status()).toBe(403)
     await barber.getByRole("button",{name:"Actualizar"}).click()
     await expect(barber.getByTestId("barber-calendar")).toHaveCount(0)

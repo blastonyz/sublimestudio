@@ -10,7 +10,10 @@ export const common = {
 const clock = z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/)
 const schemas = {
   services: z.object({ price: common.price }).strict(),
-  barbers: z.object({ name: common.name, active: common.active }).strict(),
+  barbers: z.strictObject({
+    name: common.name, active: common.active,
+    notification_email: z.string().trim().max(254).pipe(z.email()).nullish(),
+  }),
   days: z.object({ date: z.iso.date(), opens: clock, closes: clock, closed: z.boolean() })
     .refine(day => day.closed || day.opens < day.closes),
 }
@@ -42,7 +45,8 @@ export function collection(table: Table | "products", isPublic = false) {
     try {
       const source = db().from(table)
       if (table === "barbers") {
-        const barbers = source.select("id,name,active,is_primary").order("is_primary", { ascending: false }).order("name")
+        const barbers = source.select(isPublic ? "id,name,active,is_primary" : "id,name,active,is_primary,notification_email")
+          .order("is_primary", { ascending: false }).order("name")
         if (isPublic) barbers.eq("active", true)
         return result(await barbers)
       }

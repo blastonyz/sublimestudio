@@ -21,7 +21,7 @@ function supabase(accessToken?: string) {
   });
 }
 
-async function readRole(id: string, accessToken: string) {
+export async function readRole(id: string, accessToken: string) {
   try {
     const { data, error } = await supabase(accessToken)
       .from("user_roles")

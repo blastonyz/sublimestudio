@@ -72,9 +72,11 @@ export default function Agenda() {
     }
     void load();
     window.addEventListener("focus", refresh);
+    window.addEventListener("agenda:refresh", refresh);
     return () => {
       controller.abort();
       window.removeEventListener("focus", refresh);
+      window.removeEventListener("agenda:refresh", refresh);
     };
   }, [revision]);
 

@@ -230,6 +230,7 @@ export default function Booking({ onClose }: { onClose: () => void }) {
                     onChange={(event) => setContact({ ...contact, [field]: event.target.value })} />
                 </label>
               ))}
+              <small>Una reserva online cada 7 días por conexión y navegador. Para prevenir abusos registramos la IP y el identificador del navegador.</small>
               {error && <p role="alert">{error}</p>}
               <button className={s.primary} disabled={saving} type="submit">
                 {saving ? "Reservando…" : "Confirmar turno"}

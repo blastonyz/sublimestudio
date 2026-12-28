@@ -91,6 +91,17 @@ function Workspace({ section }: { section: Section }) {
     return () => controller.abort();
   }, [section, version]);
 
+  useEffect(() => {
+    if (section !== "bookings" && section !== "clients") return;
+    const sync = () => refresh(version => version + 1);
+    window.addEventListener("agenda:refresh", sync);
+    window.addEventListener("focus", sync);
+    return () => {
+      window.removeEventListener("agenda:refresh", sync);
+      window.removeEventListener("focus", sync);
+    };
+  }, [section]);
+
   const isAgenda = section === "bookings";
   const ready = !loading && !error;
   const canCreate = ready && (!isAgenda || (services.some(item => item.active) && barbers.some(item => item.active)));

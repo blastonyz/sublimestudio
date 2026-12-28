@@ -221,6 +221,23 @@ describe("migración multibarbero", () => {
     await db.exec(await readFile(new URL("barber-directory.sql", directory), "utf8"));
     await db.exec(await readFile(new URL("barber-hours.sql", directory), "utf8"));
     await db.exec(await readFile(new URL("delete-barber.sql", directory), "utf8"));
+    await db.exec(await readFile(new URL("barber-notifications.sql", directory), "utf8"));
+    // Simular únicamente el transporte, dejando los triggers y RLS reales.
+    await db.exec(`
+      create schema realtime;
+      grant usage on schema realtime to authenticated, service_role;
+      create table realtime.messages(topic text, extension text, payload jsonb, private boolean);
+      alter table realtime.messages enable row level security;
+      grant select on realtime.messages to authenticated,service_role;
+      create function realtime.topic() returns text language sql stable as $$
+        select current_setting('realtime.topic', true)
+      $$;
+      create function realtime.send(jsonb,text,text,boolean) returns void language sql as $$
+        insert into realtime.messages values ($3,'broadcast',$1,$4)
+      $$;
+    `);
+    await db.exec(await readFile(new URL("realtime.sql", directory), "utf8"));
+    await db.exec(await readFile(new URL("booking-limits.sql", directory), "utf8"));
   });
 
   beforeEach(async () => {
@@ -310,6 +327,87 @@ describe("migración multibarbero", () => {
     await rejected(update(null), "PT403");
     await db.exec("reset role; set local role authenticated");
     await rejected(update(null), "42501");
+  });
+
+  test("el aviso solo llega al profesional asignado y prioriza su cuenta verificada", async () => {
+    await db.query(reserve("10:00", second));
+    const recipient = `select booking_recipient(id,${second},date,time) as email from bookings where date='${date}' and barber_id=${second}`;
+    assert.deepEqual(await rows(recipient), [{email:null}]);
+    await db.query(`update barbers set notification_email='manual@example.com' where id=${second}`);
+    assert.deepEqual(await rows(recipient), [{email:"manual@example.com"}]);
+    await db.query(`select link_barber_account('${admin}',${second},'${customer}')`);
+    assert.deepEqual(await rows(recipient), [{email:"staff@example.com"}]);
+    assert.deepEqual(await rows(recipient.replace(second,primary)), [{email:null}]);
+    await db.query(`update bookings set status='cancelled' where barber_id=${second}`);
+    assert.deepEqual(await rows(recipient), [{email:null}]);
+    for (const role of ["anon","authenticated"]) {
+      await db.exec(`reset role; set local role ${role}`);
+      await rejected(`select booking_recipient(null,null,null,null)`, "42501");
+    }
+  });
+
+  test("Realtime aísla dos barberos, incluye al admin y excluye cuentas revocadas", async () => {
+    const otherUser = "33333333-3333-4333-8333-333333333333";
+    await db.exec(`reset role;
+      insert into auth.users(id,email,email_confirmed_at) values ('${otherUser}','other@example.com',now());
+      set local role service_role;
+      select link_barber_account('${admin}',${primary},'${customer}');
+      select link_barber_account('${admin}',${second},'${otherUser}')`);
+    const events = () => rows("select topic, payload->>'kind' as kind, payload->>'time' as time from realtime.messages where private order by topic");
+    const event = (user: string,kind: string,time="10:00") => ({topic:"agenda:"+user,kind,time});
+    const clear = () => db.exec("reset role; truncate realtime.messages; set local role service_role");
+    await db.query(reserve("10:00"));
+    assert.deepEqual(await events(),[event(admin,"created"),event(customer,"created")]);
+    assert.deepEqual(await rows("select distinct payload from realtime.messages"),[{payload:{kind:"created",date,time:"10:00"}}]);
+    await db.exec(`reset role; set local role authenticated; set local "realtime.topic"='agenda:${admin}'`);
+    assert.equal((await events()).length,0);
+    await db.exec(`set local "realtime.topic"='agenda:${customer}'`);
+    assert.deepEqual(await events(),[event(customer,"created")]);
+    await rejected("insert into realtime.messages values ('spam','broadcast','{}',true)", "42501");
+    await clear();
+    await db.query(`update bookings set barber_id=${second},time='10:45' where date='${date}'`);
+    assert.deepEqual(await events(),[event(admin,"assigned","10:45"),event(customer,"removed"),event(otherUser,"assigned","10:45")]);
+    await clear();
+    await db.query(`update bookings set time='11:30' where date='${date}'`);
+    assert.deepEqual(await events(),[event(admin,"rescheduled","11:30"),event(otherUser,"rescheduled","11:30")]);
+    await clear();
+    await db.query(`update bookings set status='cancelled' where date='${date}'`);
+    assert.deepEqual(await events(),[event(admin,"cancelled","11:30"),event(otherUser,"cancelled","11:30")]);
+    await clear();
+    await db.query(`select revoke_barber_access('${admin}',${second},'${otherUser}')`);
+    await db.query(`delete from bookings where date='${date}'`);
+    assert.deepEqual(await events(),[event(admin,"deleted","11:30")]);
+  });
+
+  test("la cuota web cruza IP y navegador, no penaliza errores y vence a las 168 horas", async () => {
+    const online = (time:string, agent="chrome", ip="2001:db8::1", barber=other) =>
+      `select reserve_online('${ip}','${agent}','${JSON.stringify({
+        service_id:corte,barber_id:barber,date,time,name:"Leo",whatsapp:"1122334455",email:"leo@example.com"
+      })}') as receipt`;
+    const limits = "select ip,blocked_at is not null as blocked from list_booking_limits()";
+    await db.query(reserve("10:00",second));
+    await rejected(online("10:00"),"23P01");
+    assert.deepEqual(await rows(limits),[]);
+    await db.query(online("10:45"));
+    assert.deepEqual(await rows(online("10:45")),[{receipt:{duplicate:true}}]);
+    assert.deepEqual(await rows(limits),[{ip:"2001:db8::1",blocked:false}]);
+    const main = (await db.query<{id:string}>("select id from barbers where is_primary")).rows[0].id;
+    assert.deepEqual(await rows(online("11:30","chrome","2001:0db8::1",main)),[{receipt:{retry_after:604800}}]);
+    assert.deepEqual(await rows(limits),[{ip:"2001:db8::1",blocked:true}]);
+    await db.query(online("11:30","firefox"));
+    await db.query(online("12:15","chrome","192.0.2.1"));
+    assert.equal((await rows(limits)).length,3);
+    await db.exec("delete from booking_limits where ip='192.0.2.1'");
+    await db.query(online("13:00","chrome","192.0.2.1"));
+    await db.exec("reset role; update booking_limits set expires_at=now() where ip='2001:db8::1'; set local role service_role");
+    await db.query(online("13:45"));
+    assert.equal((await rows(limits)).length,2);
+    for (const role of ["anon","authenticated"]) {
+      await db.exec(`reset role; set local role ${role}`);
+      await rejected(online("14:30"), "42501");
+      await rejected(limits, "42501");
+      await rejected("select * from booking_limits","42501");
+    }
   });
 
   test("Oziel conserva turnos, duración y servicio originales, incluso cancelados", async () => {

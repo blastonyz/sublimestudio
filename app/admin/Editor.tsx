@@ -93,7 +93,7 @@ export default function Editor({ section, singular, draft, services, barbers, se
       products: { name, category: get("category"), description: get("description"), price, active,
         ...(photo === "remove" ? { image_url: "" } : {}) },
       services: { price },
-      barbers: { name, active },
+      barbers: { name, active, notification_email: get("notification_email") || null },
       days: { date, opens, closes, closed },
       bookings: {
         name, email: get("email"), whatsapp: get("whatsapp"), status, duration,
@@ -145,6 +145,14 @@ export default function Editor({ section, singular, draft, services, barbers, se
           {needsName && <label>Nombre
             <input name="name" maxLength={100} required defaultValue={row && "name" in row ? row.name : ""}/>
           </label>}
+          {section === "barbers" && <>
+            <label>Correo para avisos de turnos (opcional)
+              <input name="notification_email" type="email" maxLength={254} autoComplete="off"
+                aria-describedby="mail-help"
+                defaultValue={row && "is_primary" in row ? row.notification_email ?? "" : ""}/>
+            </label>
+            <small id="mail-help">Se usa solo cuando el barbero no tiene una cuenta vinculada. Si tiene una, los avisos van a su correo verificado.</small>
+          </>}
           {section === "products" && <>
             <label>Categoría
               <select name="category" defaultValue={product?.category}>
