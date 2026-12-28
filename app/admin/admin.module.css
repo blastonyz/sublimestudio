@@ -53,6 +53,27 @@
 .switcher input { max-width: 420px; }
 .panel small { font-size: 13px; color: var(--silver); }
 .switcher small { margin-left: auto; text-align: right; }
+.week { display: grid; gap: 8px; margin-bottom: 18px; }
+.week fieldset {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr;
+  align-items: center;
+  gap: 10px;
+  min-width: 0;
+  padding: 10px 14px 14px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: #151517;
+}
+.week legend { color: var(--gold); padding: 0 6px; font-weight: 700; }
+.week label { display: flex; align-items: center; gap: 6px; flex-wrap: wrap; min-width: 0; }
+.week input[type=time] { width: 128px; max-width: 100%; min-width: 0; padding: 8px; background: #090909; border: 1px solid #505054; border-radius: 6px; color: white; }
+.week input:disabled { opacity: .4; }
+.week input[type=checkbox] { accent-color: var(--gold); height: 18px; width: 18px; }
+@media (max-width: 580px) {
+  .week fieldset { grid-template-columns: 1fr 1fr; }
+  .week label:first-of-type { grid-column: 1 / -1; }
+}
 .list { display: grid; gap: 8px; }
 .list button { text-align: left; padding: 15px 18px; gap: 16px; }
 .list span { flex: 1; min-width: 0; overflow-wrap: anywhere; }

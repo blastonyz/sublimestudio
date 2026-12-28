@@ -6,6 +6,7 @@ import { DayPicker } from "react-day-picker";
 import { es } from "react-day-picker/locale";
 import { ArrowLeft, CircleCheck, X } from "lucide-react";
 import type { Barber, Service } from "@/lib/types";
+import { validWhatsApp, whatsappHint } from "@/lib/whatsapp";
 import s from "./Booking.module.css";
 
 const pesos = new Intl.NumberFormat("es-AR", { style: "currency", currency: "ARS" });
@@ -133,6 +134,7 @@ export default function Booking({ onClose }: { onClose: () => void }) {
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (!service || !barber || saving) return;
+    if (!validWhatsApp(contact.whatsapp)) return setError(whatsappHint);
     setSaving(true);
     setError("");
     try {
@@ -226,11 +228,13 @@ export default function Booking({ onClose }: { onClose: () => void }) {
                   <input required name={field} disabled={saving} value={contact[field]}
                     type={{ name: "text", email: "email", whatsapp: "tel" }[field]}
                     autoComplete={field === "whatsapp" ? "tel" : field}
-                    pattern={field === "name" ? ".*\\S.*" : field === "whatsapp" ? ".*[0-9].*" : undefined}
+                    pattern={field === "name" ? ".*\\S.*" : undefined}
+                    maxLength={field === "whatsapp" ? 32 : undefined}
+                    placeholder={field === "whatsapp" ? "Ej. +54 9 387 123 4567" : undefined}
                     onChange={(event) => setContact({ ...contact, [field]: event.target.value })} />
                 </label>
               ))}
-              <small>Una reserva online cada 7 días por conexión y navegador. Para prevenir abusos registramos la IP y el identificador del navegador.</small>
+              <small>Hasta 3 reservas online cada 7 días por conexión y navegador. Para prevenir abusos registramos la IP y el identificador del navegador.</small>
               {error && <p role="alert">{error}</p>}
               <button className={s.primary} disabled={saving} type="submit">
                 {saving ? "Reservando…" : "Confirmar turno"}

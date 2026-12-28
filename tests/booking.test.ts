@@ -51,6 +51,17 @@ test("hora argentina, incluidos el minuto actual y el cambio de fecha UTC", () =
     [], new Date("2026-01-07T00:05Z")), ["21:45"])
 })
 
+test("WhatsApp argentino requiere diez dígitos nacionales con o sin prefijo", () => {
+  for (const phone of ["3871234567","0387 123-4567","+54 (387) 123-4567","+5493871234567",
+    "54 9 387 123 4567","11 1234 5678","3876 123456","(351) 123.4567"]) {
+    assert.ok(booking.shape.whatsapp.safeParse(phone).success,phone)
+  }
+  for (const phone of ["123456","387123456","3876 12345","+54 387 123456","+549 387 12345",
+    "+54 9 11 1234 56789","+1 387 123 4567","1234567890","387ABC1234567","+549123456"]) {
+    assert.equal(booking.shape.whatsapp.safeParse(phone).success,false,phone)
+  }
+})
+
 test("el formulario público valida contacto, fecha, hora e impide inyectar estado o duración", () => {
   const form = { date: tue, time: "10:00", service_id: "83428560-2522-41fc-8847-9df882451001",
     barber_id: "83428560-2522-41fc-8847-9df882451002", name: " Ana ", email: "ana@example.com", whatsapp: "+54 9 11 1234-5678" }

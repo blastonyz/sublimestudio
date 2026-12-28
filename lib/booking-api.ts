@@ -28,13 +28,14 @@ export async function bookingOptions(client: ReturnType<typeof db>, selection: S
     client.from("services").select("id").eq("id", service_id)
       .eq("active", true).eq("is_haircut", true).maybeSingle(),
     client.from("barbers").select("name,week").eq("id", barber_id).eq("active", true).maybeSingle(),
-    client.from("days").select("opens,closes,closed").eq("date", date).maybeSingle(),
+    client.rpc("shop_day", { p_date: date }).single(),
   ])
   const error = service.error ?? barber.error ?? day.error
   if (error) return bookingError(error)
   if (!service.data) return failure("Servicio no disponible.", 404)
   if (!barber.data) return failure("Barbero no disponible.", 404)
-  return { barber: barber.data, day: day.data }
+  if (!day.data) return failure("No pudimos consultar los horarios.", 503)
+  return { barber: barber.data, day: day.data as { opens: string; closes: string; closed: boolean } }
 }
 
 export async function validateSlot(client: ReturnType<typeof db>, input: Selection & { time: string }) {

@@ -5,6 +5,7 @@ import { CalendarDays, Clock3, Plus, RefreshCw, Scissors, ShoppingBag, Pencil, U
 import type { Barber, Booking, Client, Day, Product, Service } from "@/lib/types";
 import Agenda from "./Agenda";
 import Editor from "./Editor";
+import ShopHours from "./ShopHours";
 import s from "./admin.module.css";
 
 const sections = {
@@ -122,13 +123,17 @@ function Workspace({ section }: { section: Section }) {
         <h1>{title}</h1>
         <button aria-label="Actualizar" disabled={loading} onClick={() => reload()}><RefreshCw size={17}/></button>
         {section !== "clients" && section !== "services" && <button className={s.gold} disabled={!canCreate} onClick={() => edit({})}>
-          <Plus size={18}/>Nuevo {singular}
+          <Plus size={18}/>{section === "days" ? "Nueva excepción" : "Nuevo " + singular}
         </button>}
       </div>
       {notice && <p role="status">{notice}</p>}
       {loading && <p role="status">Actualizando…</p>}
       {error && <div role="alert">{error} <button onClick={() => reload()}>Reintentar</button></div>}
-      {section === "days" && <p>De martes a sábado, de 10 a 20 h. Los turnos empiezan cada 45 minutos desde la apertura. Los cambios y cierres se aplican a todos los barberos.</p>}
+      {section === "days" && <>
+        <ShopHours />
+        <h2>Excepciones por fecha</h2>
+        <p>Estas fechas reemplazan el horario semanal para todo el local.</p>
+      </>}
       {section === "clients" && <div className={s.switcher}>
         <input type="search" aria-label="Buscar clientes" placeholder="Nombre, correo o WhatsApp"
           value={search} onChange={e => setSearch(e.target.value)}/>

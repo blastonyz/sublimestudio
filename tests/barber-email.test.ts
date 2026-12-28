@@ -18,6 +18,7 @@ test("avisos independientes al cliente y al barbero solo tras guardar", async t 
   let fail = false
   let conflict = false
   let limited = false
+  let banned = false
   let origin
   let recipient: string | null = "barber@example.com"
   let lookup
@@ -32,7 +33,7 @@ test("avisos independientes al cliente y al barbero solo tras guardar", async t 
     if (path.endsWith("/rpc/reserve_online")) {
       origin = JSON.parse(String(init.body))
       if (conflict) return Response.json({code:"23P01"},{status:409})
-      return Response.json(limited ? {retry_after:7200} : {id})
+      return Response.json(banned ? {banned:true} : limited ? {retry_after:7200} : {id})
     }
     if (path.endsWith("/rpc/booking_recipient")) {
       lookup = JSON.parse(String(init.body))
@@ -40,7 +41,7 @@ test("avisos independientes al cliente y al barbero solo tras guardar", async t 
     }
     if (path.endsWith("/services")) return Response.json([{id}])
     if (path.endsWith("/barbers")) return Response.json([{name:"Leo"}])
-    if (path.endsWith("/days")) return Response.json([])
+    if (path.endsWith("/rpc/shop_day")) return Response.json({opens:"10:00",closes:"20:00",closed:false})
     if (path.endsWith("/bookings")) {
       if (conflict) return Response.json({code:"23P01"},{status:409})
       const result = {id,...input,status:"confirmed",...JSON.parse(String(init.body || "{}"))}
@@ -48,6 +49,9 @@ test("avisos independientes al cliente y al barbero solo tras guardar", async t 
     }
     throw new Error("unexpected request")
   })
+  const short = await POST(request({whatsapp:"+54 387 123456"}))
+  assert.equal(short.status,400)
+  assert.equal(origin,undefined)
   const response = await POST(request())
   assert.deepEqual(await response.json(), {id,emailSent:true})
   assert.deepEqual(origin,{p_ip:"192.0.2.23",p_agent:"test browser",p_booking:input})
@@ -57,6 +61,10 @@ test("avisos independientes al cliente y al barbero solo tras guardar", async t 
   assert.equal(blocked.headers.get("retry-after"),"7200")
   assert.equal(emails.length,2)
   limited = false
+  banned = true
+  assert.equal((await POST(request())).status,403)
+  assert.equal(emails.length,2)
+  banned = false
   assert.deepEqual(lookup,{p_booking:id,p_barber:input.barber_id,p_date:input.date,p_time:input.time})
   assert.deepEqual(emails.map(m=>m.to).sort(),["barber@example.com",input.email])
   const text = emails.find(m=>m.to===recipient)!.text

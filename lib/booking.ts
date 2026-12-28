@@ -1,4 +1,5 @@
 import { z } from "zod"
+import { validWhatsApp, whatsappHint } from "./whatsapp"
 import type { Booking, Day } from "./types"
 
 export const uuid = z.uuid()
@@ -8,7 +9,7 @@ export const availability = z.object({
   service_id: uuid,
   barber_id: uuid,
 })
-export const booking = availability.extend({
+const contact = availability.extend({
   time: z.string().regex(/^([01]\d|2[0-3]):[0-5]\d$/),
   name: z.string().trim().min(1).max(100).regex(/^[^\r\n]+$/),
   email: z.string().trim().max(254).pipe(z.email()),
@@ -16,7 +17,12 @@ export const booking = availability.extend({
     .refine(value => /^\d{7,15}$/.test(value.replace(/\D/g, ""))),
 }).strict()
 
-export const adminBooking = booking.extend({
+export const booking = contact.extend({
+  whatsapp: z.string().trim().refine(validWhatsApp, whatsappHint),
+})
+
+// El panel puede corregir y cancelar reservas históricas con teléfonos más cortos.
+export const adminBooking = contact.extend({
   status: z.enum(["confirmed", "cancelled"]),
   id: uuid.optional(),
   duration: z.number().int().positive().optional(),
