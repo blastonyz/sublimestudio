@@ -33,24 +33,39 @@ function minutes(time: string) {
   return hour * 60 + minute
 }
 
+const hour = booking.shape.time
+const interval = z.strictObject({ from: hour, to: hour })
+  .refine(range => minutes(range.to) - minutes(range.from) >= 45)
+const daily = z.array(interval).max(2)
+  .refine(ranges => ranges.length !== 2 || ranges[0].to <= ranges[1].from)
+export const barberHours = z.strictObject({ week: z.array(daily.nullable()).length(7) })
+type Week = z.infer<typeof barberHours>["week"]
+
 export function slotsFor(
   date: string,
   day: Pick<Day, "opens" | "closes" | "closed"> | null,
   bookings: Pick<Booking, "time" | "duration">[], // solo confirmados de esa fecha y barbero
   now = new Date(),
+  week?: Week,
 ) {
   const [today, time] = argentina.format(now).split(" ")
   const weekday = new Date(date).getUTCDay()
   if (date < today || (day?.closed ?? weekday < 2)) return []
 
   const duration = 45
-  const end = minutes(day?.closes ?? "20:00")
+  const opens = day?.opens ?? "10:00"
+  const closes = day?.closes ?? "20:00"
+  const ranges = week?.[(weekday + 6) % 7] ?? [{ from: opens, to: closes }]
   const busy = bookings.map(b => ({ start: minutes(b.time), duration: b.duration }))
   const slots: string[] = []
-  for (let t = minutes(day?.opens ?? "10:00"); t + duration <= end; t += duration) {
-    if (date === today && t <= minutes(time)) continue
-    if (busy.some(b => t < b.start + b.duration && b.start < t + duration)) continue
-    slots.push(String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"))
+  for (const range of ranges) {
+    const start = Math.max(minutes(opens), minutes(range.from))
+    const end = Math.min(minutes(closes), minutes(range.to))
+    for (let t = start; t + duration <= end; t += duration) {
+      if (date === today && t <= minutes(time)) continue
+      if (busy.some(b => t < b.start + b.duration && b.start < t + duration)) continue
+      slots.push(String(Math.floor(t / 60)).padStart(2, "0") + ":" + String(t % 60).padStart(2, "0"))
+    }
   }
   return slots
 }

@@ -25,6 +25,10 @@
   border-radius: 12px;
 }
 
+.invite {
+  grid-template-columns: minmax(0, 1fr) auto;
+}
+
 .form label {
   display: grid;
   min-width: 0;

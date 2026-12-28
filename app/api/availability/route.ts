@@ -16,6 +16,6 @@ export function GET(request: Request) {
     ])
     if (options instanceof Response) return options
     if (bookings.error) return bookingError(bookings.error)
-    return Response.json({ slots: slotsFor(date, options.day, bookings.data) })
+    return Response.json({ slots: slotsFor(date, options.day, bookings.data, new Date(), options.barber.week) })
   })
 }

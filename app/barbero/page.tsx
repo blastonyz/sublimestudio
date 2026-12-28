@@ -2,6 +2,7 @@ import { redirect } from "next/navigation";
 import { auth, authConfigured } from "@/auth";
 import { logout } from "@/app/login/actions";
 import Agenda from "./Agenda";
+import Hours from "./Hours";
 import styles from "./agenda.module.css";
 
 export const dynamic = "force-dynamic";
@@ -21,6 +22,7 @@ export default async function BarberPage() {
         </form>
       </header>
       <Agenda />
+      <Hours />
     </main>
   );
 }

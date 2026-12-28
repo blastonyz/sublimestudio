@@ -38,6 +38,45 @@
 .button svg, .panel [role="alert"] { color: var(--gold); }
 .button:hover:enabled { border-color: var(--gold); }
 .button:disabled { opacity: .6; }
+.hours {
+  margin-top: 28px;
+  padding: clamp(14px, 3vw, 26px);
+  background: #151517;
+  border: 1px solid #313136;
+  border-radius: 10px;
+}
+.hours h2 { font: 700 30px "Barlow Condensed", sans-serif; text-transform: uppercase; margin: 0 0 10px; }
+.hours p { font-size: 14px; color: #c6c6ce; line-height: 1.5; margin: 4px 0; }
+.hours fieldset { min-width: 0; padding: 14px 0; margin: 0; border: none; border-bottom: 1px solid #343436; }
+.hours fieldset:first-of-type { margin-top: 16px; border-top: 1px solid #343436; }
+.day { display: grid; grid-template-columns: 100px 190px 1fr; align-items: center; gap: 14px; }
+.day > label { font-weight: 600; }
+.day input, .day select {
+  font: inherit;
+  font-size: 16px;
+  color-scheme: dark;
+  background: #0c0c0e;
+  color: white;
+  border: 1px solid #444449;
+  border-radius: 6px;
+  padding: 8px;
+  min-height: 42px;
+  min-width: 0;
+  width: 100%;
+}
+.slots, .slot, .actions { display: flex; align-items: end; flex-wrap: wrap; gap: 10px; }
+.slot label { display: grid; gap: 4px; color: #ccc; font-size: 13px; min-width: 0; }
+.slots [role="alert"] { width: 100%; font-size: 14px; }
+.hours .row { padding-bottom: 0; }
+.hours [role="status"] { color: var(--gold); font-size: 14px; }
+.actions button:last-child { background: var(--gold); color: #16120c; font-weight: 700; }
+@media (max-width: 930px) {
+  .day { grid-template-columns: 1fr minmax(0, 185px); gap: 8px; }
+  .slots { grid-column: 1 / -1; }
+  .slot { width: 100%; display: grid; grid-template-columns: 1fr 1fr auto; gap: 6px; }
+  .actions { gap: 5px; }
+  .actions button { padding-inline: 8px; }
+}
 
 .calendar {
   --fc-border-color: #353538;

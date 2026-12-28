@@ -26,7 +26,7 @@ export async function bookingOptions(client: ReturnType<typeof db>, selection: S
   const [service, barber, day] = await Promise.all([
     client.from("services").select("id").eq("id", service_id)
       .eq("active", true).eq("is_haircut", true).maybeSingle(),
-    client.from("barbers").select("name").eq("id", barber_id).eq("active", true).maybeSingle(),
+    client.from("barbers").select("name,week").eq("id", barber_id).eq("active", true).maybeSingle(),
     client.from("days").select("opens,closes,closed").eq("date", date).maybeSingle(),
   ])
   const error = service.error ?? barber.error ?? day.error
@@ -40,7 +40,9 @@ export async function validateSlot(client: ReturnType<typeof db>, input: Selecti
   const options = await bookingOptions(client, input)
   if (options instanceof Response) return options
   // SQL comprueba los solapamientos al escribir, incluso entre solicitudes concurrentes.
-  if (!slotsFor(input.date, options.day, []).includes(input.time)) return bookingError({ code: "PT409" })
+  if (!slotsFor(input.date, options.day, [], new Date(), options.barber.week).includes(input.time)) {
+    return bookingError({ code: "PT409" })
+  }
   return options
 }
 

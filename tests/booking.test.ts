@@ -3,6 +3,14 @@ import assert from "node:assert/strict"
 import { adminBooking, adminBookingFilters, availability, booking, slotsFor } from "../lib/booking"
 
 const now = new Date("2026-01-01T00:00Z")
+
+test("cada franja genera su propia grilla dentro del horario del local", () => {
+  const week = [null,[{from:"09:00",to:"11:30"},{from:"16:00",to:"21:00"}],[],null,null,null,null]
+  assert.deepEqual(slotsFor(tue,null,[],now,week),["10:00","10:45","16:00","16:45","17:30","18:15","19:00"])
+  assert.deepEqual(slotsFor(tue,day,[],now,week),["09:15","10:00"])
+  assert.deepEqual(slotsFor("2026-01-07",null,[],now,week),[])
+  assert.deepEqual(slotsFor(tue,{...day,closed:true},[],now,week),[])
+})
 const tue = "2026-01-06"
 const day = { opens: "09:15", closes: "11:00", closed: false }
 
