@@ -59,7 +59,7 @@ export async function handleBooking(action: () => Promise<Response>, admin = fal
 }
 
 export async function saveAdminBooking(request: Request, id?: string) {
-  const schema = id ? adminBooking : adminBooking.extend({
+  const schema = id ? adminBooking.extend({ barber_id: uuid.nullable() }) : adminBooking.extend({
     status: adminBooking.shape.status.default("confirmed"),
   })
   const input = schema.safeParse(await request.json().catch(() => null))
@@ -82,9 +82,11 @@ export async function saveAdminBooking(request: Request, id?: string) {
       (previous.status !== status && status === "confirmed")
   }
   if (validate) {
+    if (!barber_id) return failure("Elegí un barbero para reprogramar el turno.", 400)
+    const selection = { service_id, barber_id, date, time }
     const options = status === "confirmed"
-      ? await validateSlot(client, values)
-      : await bookingOptions(client, values)
+      ? await validateSlot(client, selection)
+      : await bookingOptions(client, selection)
     if (options instanceof Response) return options
   }
   const table = client.from("bookings")

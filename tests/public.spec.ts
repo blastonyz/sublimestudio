@@ -176,7 +176,7 @@ for (const width of [390, 1440]) {
     await expect(dialog).toContainText("Barbero: " + chosen.name)
     await page.getByRole("button", { name: "Listo" }).click()
     await expect(page.locator('header a[href="/login"]')).toHaveCount(0)
-    const direct = page.locator("footer").getByRole("link", { name: "Acceso de barberos" })
+    const direct = page.locator("footer").getByRole("link", { name: "Ingresar", exact: true })
     await expect(direct).toBeVisible()
     await expect(direct).toHaveAttribute("href", "/login")
     await expect(page.locator("footer")).toHaveCSS("width", width + "px")

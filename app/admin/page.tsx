@@ -80,7 +80,7 @@ function Workspace({ section }: { section: Section }) {
     ]).then(([items, options, team]) => {
       if (signal.aborted) return;
       setBarbers(team as Barber[]);
-      setFilter(id => team.some(item => item.id === id) ? id : "");
+      setFilter(id => id === "unassigned" || team.some(item => item.id === id) ? id : "");
       setRows(items);
       setServices(options as Service[]);
     }).catch(reason => {
@@ -95,7 +95,7 @@ function Workspace({ section }: { section: Section }) {
   const ready = !loading && !error;
   const canCreate = ready && (!isAgenda || (services.some(item => item.active) && barbers.some(item => item.active)));
   const visible = rows.filter(item => {
-    if ("barber_id" in item) return !filter || item.barber_id === filter;
+    if ("barber_id" in item) return !filter || (item.barber_id ?? "unassigned") === filter;
     if ("email" in item) return matchesClient(item, search);
     return true;
   });
@@ -128,6 +128,7 @@ function Workspace({ section }: { section: Section }) {
           <button aria-pressed={!calendar} onClick={() => showCalendar(false)}>Lista</button>
           <select aria-label="Filtrar por barbero" value={filter} onChange={e => setFilter(e.target.value)}>
             <option value="">Todos los barberos</option>
+            <option value="unassigned">Sin barbero</option>
             {barbers.map(item => <option key={item.id} value={item.id}>{item.name}{!item.active && " (inactivo)"}</option>)}
           </select>
           <small>Hora de Argentina</small>
