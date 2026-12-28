@@ -2,7 +2,7 @@
 
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { ArrowLeft, RefreshCw, UserPlus } from "lucide-react";
+import { ArrowLeft, Mail, RefreshCw, UserPlus } from "lucide-react";
 import panel from "../admin.module.css";
 import styles from "./accesos.module.css";
 
@@ -28,6 +28,7 @@ export default function AccessPage() {
   const [accounts, setAccounts] = useState<Account[]>([]);
   const [userId, setUserId] = useState("");
   const [barberId, setBarberId] = useState("");
+  const [email, setEmail] = useState("");
 
   useEffect(() => {
     const controller = new AbortController();
@@ -73,6 +74,31 @@ export default function AccessPage() {
     setVersion(value => value + 1);
   }
 
+  async function invite() {
+    if (busy || !email.trim()) return;
+    setSaving("invite");
+    setError("");
+    setNotice("");
+    try {
+      const response = await fetch(`${endpoint}/invite`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email: email.trim().toLowerCase() }),
+      });
+      const data = await response.json().catch(() => null);
+      if (!response.ok || data?.ok !== true) {
+        setError(data?.error || "No se pudo confirmar la invitación. Actualizá la lista.");
+        return;
+      }
+      setEmail("");
+      refresh("Invitación enviada. Cuando se verifique el correo, pulsá Actualizar y vinculá la cuenta.");
+    } catch {
+      setError("Se perdió la conexión. Actualizá la lista antes de volver a invitar.");
+    } finally {
+      setSaving("");
+    }
+  }
+
   async function change(payload: Change, grant: boolean) {
     if (busy) return;
     setSaving(grant ? "grant" : payload.barber_id);
@@ -104,7 +130,24 @@ export default function AccessPage() {
         <button disabled={busy} onClick={() => refresh()}><RefreshCw size={16} />Actualizar</button>
       </div>
       <header className={panel.head}><h1>Accesos de barberos</h1></header>
-      <p>Elegí una cuenta registrada en Supabase y el barbero correspondiente. Las reservas de invitados no crean cuentas.</p>
+      <h2 className={styles.title}>Invitar a una cuenta nueva</h2>
+      <p>El barbero recibirá un enlace para verificar su correo y crear su contraseña. La invitación no da acceso a la agenda.</p>
+      <form id="invitar" className={`${styles.form} ${styles.invite}`} onSubmit={event => {
+        event.preventDefault();
+        invite();
+      }}>
+        <label>Correo electrónico
+          <input name="email" type="email" required maxLength={254} autoComplete="off"
+            value={email} disabled={busy} onChange={event => setEmail(event.target.value)} />
+        </label>
+        <button className={panel.gold} type="submit" disabled={busy || !email.trim()}>
+          <Mail size={17} />{saving === "invite" ? "Enviando…" : "Enviar invitación"}
+        </button>
+      </form>
+      {error && <p role="alert">{error}</p>}
+      {notice && <p role="status">{notice}</p>}
+      <h2 className={styles.title}>Vincular cuenta</h2>
+      <p>Elegí una cuenta verificada y un barbero activo. Las reservas de invitados no crean cuentas.</p>
       <form id="autorizar" className={styles.form} onSubmit={event => {
         event.preventDefault();
         if (userId && free.some(row => row.id === barberId)) {
@@ -133,11 +176,9 @@ export default function AccessPage() {
           <UserPlus size={17} />{saving === "grant" ? "Autorizando…" : "Autorizar acceso"}
         </button>
       </form>
-      {error && <p role="alert">{error}</p>}
-      {notice && <p role="status">{notice}</p>}
       {loading ? <p role="status">Cargando accesos…</p> : (rows.length > 0 || !error) && (
         <section id="asignaciones" aria-labelledby="titulo-asignaciones">
-          {!eligible && <p>No hay cuentas disponibles. Creá o verificá una cuenta en Supabase Auth y pulsá Actualizar. Las cuentas ADMIN conservan sus permisos.</p>}
+          {!eligible && <p>No hay cuentas disponibles. Tras la verificación del correo, pulsá Actualizar. Las cuentas ADMIN conservan sus permisos.</p>}
           {!free.length && <p>No hay barberos activos libres.</p>}
           <h2 id="titulo-asignaciones" className={styles.title}>Asignaciones</h2>
           {!assigned.length && <p>Todavía no hay accesos asignados.</p>}

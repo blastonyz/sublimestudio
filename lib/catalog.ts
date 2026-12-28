@@ -40,8 +40,13 @@ export function collection(table: Table | "products", isPublic = false) {
       if (denied) return denied
     }
     try {
-      const query = db().from(table).select("*")
-      if (table === "barbers") query.order("is_primary", { ascending: false })
+      const source = db().from(table)
+      if (table === "barbers") {
+        const barbers = source.select("id,name,active,is_primary").order("is_primary", { ascending: false }).order("name")
+        if (isPublic) barbers.eq("active", true)
+        return result(await barbers)
+      }
+      const query = source.select("*")
       if (table === "services") query.eq("is_haircut", true)
       query.order(table === "days" ? "date" : "name")
       if (isPublic) query.eq("active", true)

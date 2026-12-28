@@ -11,6 +11,7 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
   let role = "ADMIN"
   const staff = "42f4766e-1f87-4588-99ad-4e61973ef909"
   let assigned = false
+  let week = Array(7).fill(null)
   let products: object[] = []
   const barbers = [{ id, name:"Oziel", active:true, is_primary:true }]
   const haircut = { id, name:"Corte", price:18000, active:true, duration:45, is_haircut:true }
@@ -18,7 +19,14 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
     res.setHeader("Content-Type", "application/json")
     const path = req.url?.split("?")[0]
     const send = (data: unknown) => res.end(JSON.stringify(data))
-    if (path === "/auth/v1/token") {
+    if (path === "/auth/v1/invite") {
+      const url = new URL(req.url!, "http://localhost")
+      expect(url.searchParams.get("redirect_to")).toBe("http://127.0.0.1:3281/login/activar")
+      let body = ""
+      for await (const chunk of req) body += chunk
+      expect(JSON.parse(body).email).toBe("staff@example.com")
+      send({id:staff,email:"staff@example.com"})
+    } else if (path === "/auth/v1/token") {
       let body = ""
       for await (const chunk of req) body += chunk
       const {email} = JSON.parse(body)
@@ -31,7 +39,11 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
       let body = ""
       for await (const chunk of req) body += chunk
       const args = JSON.parse(body)
-      if (path.endsWith("/barber_schedule")) {
+      if (path.endsWith("/barber_hours")) {
+        expect(args.p_actor).toBe(staff)
+        if (args.p_week) week = args.p_week
+        send(week)
+      } else if (path.endsWith("/barber_schedule")) {
         expect(args).toEqual({p_actor:staff})
         const offset = new URL(req.url!, "http://localhost").searchParams.get("offset")
         const date = new Intl.DateTimeFormat("sv-SE",{timeZone:"America/Argentina/Buenos_Aires"}).format(new Date())
@@ -159,6 +171,10 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
     expect((await api.delete(url)).ok()).toBeTruthy()
     expect(products).toHaveLength(0)
     await page.getByRole("link",{name:"Accesos"}).click()
+    await page.locator("#invitar input").fill("staff@example.com")
+    await page.getByText("Enviar invitación").click()
+    await expect(page.getByText(/Invitación enviada/)).toBeVisible()
+    expect((await api.get("/api/barber/hours")).status()).toBe(403)
     await page.getByLabel("Cuenta registrada").selectOption(staff)
     await page.locator('[name="barber_id"]').selectOption(id)
     await page.getByText("Autorizar acceso").click()
@@ -172,6 +188,23 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
     await expect(barber.locator(".fc")).toBeVisible()
     await expect(barber.getByTestId("barber-booking")).toContainText("Cliente propio")
     await expect(barber.getByText("Productos")).toHaveCount(0)
+    expect((await barber.request.post("/api/admin/access/invite",{data:{email:"otro@example.com"}})).status()).toBe(403)
+    expect((await barber.request.put("/api/barber/hours",{data:{week,barber_id:id}})).status()).toBe(400)
+    await barber.setViewportSize({width:390,height:850})
+    await barber.locator("#hours-1").selectOption("custom")
+    await barber.locator("#hours-2").selectOption("closed")
+    await barber.getByText("Agregar tramo").click()
+    await barber.getByTestId("hours-1-1-from").fill("13:00")
+    await barber.getByTestId("hours-1-1-to").fill("19:00")
+    await expect(barber.getByTestId("hours-save")).toBeDisabled()
+    await barber.getByTestId("hours-1-1-from").fill("16:00")
+    await barber.getByTestId("hours-save").click()
+    await expect(barber.getByText("Horarios guardados.")).toBeVisible()
+    expect(week[1]).toEqual([{from:"10:00",to:"14:00"},{from:"16:00",to:"19:00"}])
+    expect(week[2]).toEqual([])
+    await barber.reload()
+    await expect(barber.getByTestId("hours-1-1-from")).toHaveValue("16:00")
+    expect(await barber.getByTestId("barber-hours").evaluate(el => el.scrollWidth <= el.clientWidth)).toBe(true)
     const own = await barber.request.get("/api/barber/bookings?barber_id=" + staff)
     expect(await own.json()).toMatchObject([{name:"Cliente propio"}])
     for (const section of ["access","bookings","days","products","services","clients","barbers"]) {
@@ -187,6 +220,7 @@ test("login, calendario, CRUD de productos y revocación", async ({ page }) => {
     await expect(page.getByText("Acceso revocado.")).toBeVisible()
     await expect(page.getByLabel("Cuenta registrada")).toContainText("staff@example.com")
     expect((await barber.request.get("/api/barber/bookings")).status()).toBe(403)
+    expect((await barber.request.put("/api/barber/hours",{data:{week}})).status()).toBe(403)
     await barber.getByRole("button",{name:"Actualizar"}).click()
     await expect(barber.getByTestId("barber-calendar")).toHaveCount(0)
     await barber.close()

@@ -219,6 +219,7 @@ describe("migración multibarbero", () => {
     `);
     await db.exec(await readFile(new URL("barber-access.sql", directory), "utf8"));
     await db.exec(await readFile(new URL("barber-directory.sql", directory), "utf8"));
+    await db.exec(await readFile(new URL("barber-hours.sql", directory), "utf8"));
   });
 
   beforeEach(async () => {
@@ -281,6 +282,33 @@ describe("migración multibarbero", () => {
     await rejected(`select * from barber_access_list('${admin}')`, "42501");
     await rejected(`select revoke_barber_access('${admin}',${second},'${customer}')`, "42501");
     await rejected("update user_roles set role='ADMIN'", "42501");
+  });
+
+  test("horarios propios, dos franjas, cierre y revocación", async () => {
+    const ranges = [{from:"10:15",to:"12:00"},{from:"16:00",to:"21:00"}];
+    const update = (day: unknown) => `select barber_hours('${customer}','${JSON.stringify([null,null,day,[],null,null,null])}')`;
+    await rejected(update(ranges), "PT403");
+    await db.query(`select link_barber_account('${admin}',${second},'${customer}')`);
+    await db.query(reserve("13:00",second));
+    await db.query(update(ranges));
+    await rejected(update([...ranges,ranges[1]]), "23514");
+    await rejected(update([ranges[0],ranges[0]]), "23514");
+    await rejected(update([{from:"11:00",to:"11:30"}]), "23514");
+    await db.query(reserve("10:00",primary));
+    await db.query(reserve("10:15",second));
+    await db.query(reserve("16:00",second));
+    for (const time of ["11:45","14:30","17:00","19:45"]) {
+      await rejected(reserve(time,second), "PT409");
+    }
+    await rejected(reserve("10:00",second,"test@example.com","2099-01-08"), "PT409");
+    assert.equal((await rows(`select id from bookings where barber_id=${second} and time='13:00'`)).length,1);
+    await db.query(`update barbers set active=false where id=${second}`);
+    await rejected(update(null), "PT403");
+    await db.query(`update barbers set active=true where id=${second}`);
+    await db.query(`select revoke_barber_access('${admin}',${second},'${customer}')`);
+    await rejected(update(null), "PT403");
+    await db.exec("reset role; set local role authenticated");
+    await rejected(update(null), "42501");
   });
 
   test("Oziel conserva turnos, duración y servicio originales, incluso cancelados", async () => {
