@@ -13,7 +13,7 @@ La tienda pública sigue disponible para visitantes. El rol BARBER carece de acc
 ## Alta y revocación
 
 1. Aplicar supabase/barber-access.sql una vez después de roles.sql y multibarber.sql. Luego aplicar supabase/barber-directory.sql antes de publicar el selector de cuentas.
-2. Dar de alta al profesional en Barberos. En /admin/accesos enviar la invitación. Al activar la cuenta, el profesional elige su contraseña. La cuenta comienza como CUSTOMER. Una ficha de cliente que reservó como invitado es independiente de Auth.
+2. El profesional puede registrarse sin invitación desde /login?modo=registro con nombre, correo y contraseña. Supabase Auth confirma el correo y vuelve a /login, que debe estar entre las URL de redirección permitidas. La plantilla Confirm signup usa {{ .ConfirmationURL }}. La sesión del panel se inicia con NextAuth. El administrador también puede invitar desde /admin/accesos. En ambos casos la cuenta comienza como CUSTOMER y el perfil profesional se crea en Barberos. Una ficha de cliente que reservó como invitado es independiente de Auth.
 3. En /admin/accesos, elegir la cuenta registrada y el profesional. Actualizar vuelve a consultar Supabase Auth. Las cuentas pendientes de verificación y ADMIN se muestran deshabilitadas. La asignación es uno a uno.
 4. El profesional ingresa por /login. El servidor lo dirige a /barbero.
 5. Revocar el acceso devuelve la cuenta a CUSTOMER. Desactivar al profesional bloquea la lectura durante la inactividad y conserva la asignación. Para eliminar al profesional hay que revocar primero el acceso y respetar las restricciones del historial.

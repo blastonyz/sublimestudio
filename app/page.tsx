@@ -75,10 +75,14 @@ export default function Home() {
       {reserve}
     </section>}
     <footer>
-      <Image src="/back1.png" width={460} height={259} alt="Sublime Studio"/>
-      <Link className="session-link" href="/login">
-        <CircleUserRound size={19} aria-hidden="true"/>Iniciar sesión
-      </Link>
+      <div className="footer-brand">
+        <div className="footer-logo">
+          <Image src="/back1.png" width={1672} height={941} unoptimized alt="Sublime Studio"/>
+        </div>
+        <Link className="session-link" href="/login">
+          <CircleUserRound size={19} aria-hidden="true"/>Ingresar
+        </Link>
+      </div>
     </footer>
   </main>
   {booking && <Booking onClose={() => setBooking(false)}/>}
